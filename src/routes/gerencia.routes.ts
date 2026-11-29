@@ -1,5 +1,17 @@
 import { Router } from "express";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
+import { rateLimit } from "../middleware/rate-limit";
+import {
+  deleteObligacion,
+  deleteRol,
+  getObligaciones,
+  getRoles,
+  postObligacion,
+  postRolPublico,
+  putObligacion,
+  putObligacionMes,
+  putRolEstado,
+} from "../controllers/pagos_gerencia.controller";
 import { deleteJornada, getJornada, getJornadas, getPlantilla, postJornada, putJornada, putPlantilla } from "../controllers/gerencia.controller";
 
 export const gerenciaRouter = Router();
@@ -13,3 +25,16 @@ gerenciaRouter.get("/jornadas/:id", ...soloGerente, getJornada);
 gerenciaRouter.post("/jornadas", ...soloGerente, postJornada);
 gerenciaRouter.put("/jornadas/:id", ...soloGerente, putJornada);
 gerenciaRouter.delete("/jornadas/:id", ...soloGerente, deleteJornada);
+
+// Pagos mensuales/quincenales de Oscar, con su check por mes.
+gerenciaRouter.get("/pagos", ...soloGerente, getObligaciones);
+gerenciaRouter.post("/pagos", ...soloGerente, postObligacion);
+gerenciaRouter.put("/pagos/:id", ...soloGerente, putObligacion);
+gerenciaRouter.delete("/pagos/:id", ...soloGerente, deleteObligacion);
+gerenciaRouter.put("/pagos/:id/meses/:mes", ...soloGerente, putObligacionMes);
+
+// Roles de pago: el colaborador lo llena desde un link público; Oscar los ve aquí.
+gerenciaRouter.post("/roles-pago/publico", rateLimit, postRolPublico);
+gerenciaRouter.get("/roles-pago", ...soloGerente, getRoles);
+gerenciaRouter.put("/roles-pago/:id", ...soloGerente, putRolEstado);
+gerenciaRouter.delete("/roles-pago/:id", ...soloGerente, deleteRol);
