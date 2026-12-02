@@ -22,6 +22,14 @@ export const putObligacion = responder(200, async (req) => ({ obligacion: await 
 export const deleteObligacion = responder(204, async (req) => void (await svc.eliminarObligacion(String(req.params.id))));
 export const putObligacionMes = responder(200, async (req) => ({ pago: await svc.marcarMes(String(req.params.id), String(req.params.mes), req.body ?? {}) }));
 
+export const postAbonoMes = responder(201, async (req) => ({ pago: await svc.abonarMes(String(req.params.id), String(req.params.mes), req.body ?? {}) }));
+export const deleteAbonoMes = responder(200, async (req) => ({
+  pago: await svc.quitarAbonoMes(String(req.params.id), String(req.params.mes), String(req.params.abonoId)),
+}));
+
+export const getEstadoResultados = responder(200, async (req) => ({ estado: await svc.leerEstado(String(req.params.mes)) }));
+export const putEstadoResultados = responder(200, async (req) => ({ estado: await svc.guardarEstado(String(req.params.mes), req.body ?? {}) }));
+
 export const postRolPublico = responder(201, (req) => svc.recibirRol(req.body ?? {}));
 export const getRoles = responder(200, async (req) => ({ roles: await svc.listarRoles(req.query.periodo ? String(req.query.periodo) : undefined) }));
 export const putRolEstado = responder(200, async (req) => ({ rol: await svc.cambiarEstadoRol(String(req.params.id), req.body?.estado) }));

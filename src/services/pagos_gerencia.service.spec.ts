@@ -29,6 +29,15 @@ describe("obligacionesDelMes", () => {
     expect(obligacionesDelMes(docs, "2026-06")[0]).toMatchObject({ valorMes: 100, pagado: false });
   });
 
+  it("los abonos dejan el saldo pendiente; pagado deja saldo 0", () => {
+    const abonos = [{ monto: 30, fecha: "2026-12-01", nota: "" }, { monto: 20.5, fecha: "2026-12-02", nota: "" }];
+    const docs = [{ ...base, obligacion: "fija", mesInicio: "2026-01", meses: [{ mes: "2026-12", pagado: false, valor: null, abonos }] }] as any[];
+    expect(obligacionesDelMes(docs, "2026-12")[0]).toMatchObject({ abonado: 50.5, saldo: 49.5, pagado: false });
+    docs[0].meses[0].pagado = true;
+    expect(obligacionesDelMes(docs, "2026-12")[0].saldo).toBe(0);
+    expect(obligacionesDelMes(docs, "2027-01")[0]).toMatchObject({ abonado: 0, saldo: 100 });
+  });
+
   it("mesesEntre cruza años", () => expect(mesesEntre("2026-11", "2027-02")).toBe(3));
 });
 

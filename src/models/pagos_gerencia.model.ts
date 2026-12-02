@@ -9,12 +9,22 @@ import mongoose, { Document, Schema } from "mongoose";
 export const TIPOS_GASTO = ["COURIER BOX", "PERSONAL", "NEMO", "DKC"] as const;
 export const TIPOS_OBLIGACION = ["fija", "eventual", "variable", "diferida"] as const;
 
+export interface IAbonoObligacion {
+  _id?: mongoose.Types.ObjectId;
+  monto: number;
+  /** YYYY-MM-DD */
+  fecha: string;
+  nota: string;
+}
+
 export interface IMesObligacion {
   /** YYYY-MM */
   mes: string;
   pagado: boolean;
   /** null = usa el valor base de la obligación. */
   valor: number | null;
+  /** Pagos parciales de ese mes; el saldo es valor - abonos. */
+  abonos: IAbonoObligacion[];
 }
 
 export interface IObligacion extends Document {
@@ -33,11 +43,18 @@ export interface IObligacion extends Document {
   updatedAt: Date;
 }
 
+const abonoObligacionSchema = new Schema<IAbonoObligacion>({
+  monto: { type: Number, required: true, min: 0.01 },
+  fecha: { type: String, required: true },
+  nota: { type: String, default: "", trim: true },
+});
+
 const mesSchema = new Schema<IMesObligacion>(
   {
     mes: { type: String, required: true },
     pagado: { type: Boolean, default: false },
     valor: { type: Number, default: null, min: 0 },
+    abonos: { type: [abonoObligacionSchema], default: [] },
   },
   { _id: false }
 );
@@ -148,3 +165,53 @@ const rolSchema = new Schema<IRolPago>(
 rolSchema.index({ cedula: 1, periodo: 1 }, { unique: true });
 
 export const RolPago = mongoose.model<IRolPago>("RolPago", rolSchema);
+
+// ——— Estado de resultados (lo que Oscar llenaba en Excel, uno por mes) ———
+
+export interface IComisionAsesor {
+  asesor: string;
+  valor: number;
+}
+
+export interface IGastoOperativo {
+  concepto: string;
+  valor: number;
+}
+
+export interface IEstadoResultados extends Document {
+  /** YYYY-MM */
+  mes: string;
+  ingresos: { courier: number; gestiones: number; ventas: number };
+  costos: { courier: number; envios: number; gestiones: number; productos: number };
+  comisiones: { courier: IComisionAsesor[]; gestiones: IComisionAsesor[]; ventas: IComisionAsesor[] };
+  gastos: IGastoOperativo[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const comisionSchema = new Schema<IComisionAsesor>(
+  { asesor: { type: String, default: "", trim: true }, valor: { type: Number, default: 0, min: 0 } },
+  { _id: false }
+);
+const gastoOperativoSchema = new Schema<IGastoOperativo>(
+  { concepto: { type: String, required: true, trim: true }, valor: { type: Number, default: 0, min: 0 } },
+  { _id: false }
+);
+const cifra = { type: Number, default: 0, min: 0 };
+
+const estadoSchema = new Schema<IEstadoResultados>(
+  {
+    mes: { type: String, required: true, unique: true },
+    ingresos: { courier: cifra, gestiones: cifra, ventas: cifra },
+    costos: { courier: cifra, envios: cifra, gestiones: cifra, productos: cifra },
+    comisiones: {
+      courier: { type: [comisionSchema], default: [] },
+      gestiones: { type: [comisionSchema], default: [] },
+      ventas: { type: [comisionSchema], default: [] },
+    },
+    gastos: { type: [gastoOperativoSchema], default: [] },
+  },
+  { timestamps: true, versionKey: false, collection: "estados_resultados" }
+);
+
+export const EstadoResultados = mongoose.model<IEstadoResultados>("EstadoResultados", estadoSchema);

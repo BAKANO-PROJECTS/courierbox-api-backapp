@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import {
+  EstadoResultados,
   Obligacion,
   RolPago,
   TIPOS_GASTO,
@@ -12,6 +13,7 @@ import {
 /** Pagos de Oscar (obligaciones con check mensual) y roles de pago del equipo. */
 
 const MES = /^\d{4}-\d{2}$/;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const PERIODO = /^\d{4}-\d{2}(-Q[12])?$/;
 
 const falla = (mensaje: string, status = 400) => Object.assign(new Error(mensaje), { status });
@@ -57,11 +59,18 @@ export function obligacionesDelMes<T extends ObligacionPlana>(docs: T[], mes: st
     if (o.obligacion === "eventual" && n > 0) continue;
     if (o.obligacion === "diferida" && n >= (o.letras ?? 1)) continue;
     const m = o.meses.find((x) => x.mes === mes);
+    const valorMes = m?.valor ?? o.valor;
+    const pagado = m?.pagado ?? false;
+    const abonos = m?.abonos ?? [];
+    const abonado = redondear(abonos.reduce((s, a) => s + a.monto, 0));
     fila.push({
       ...o,
       mes,
-      valorMes: m?.valor ?? o.valor,
-      pagado: m?.pagado ?? false,
+      valorMes,
+      pagado,
+      abonos,
+      abonado,
+      saldo: pagado ? 0 : Math.max(0, redondear(valorMes - abonado)),
       letra: o.obligacion === "diferida" ? n + 1 : null,
       letrasPagadas: o.obligacion === "diferida" ? o.meses.filter((x) => x.pagado).length : null,
     });
@@ -117,23 +126,62 @@ export async function eliminarObligacion(id: string) {
   await Obligacion.findByIdAndDelete(buscarId(id));
 }
 
-/** El check de pagado y/o el valor de ese mes (valor null = vuelve al base). */
-export async function marcarMes(id: string, mes: string, body: Record<string, unknown>) {
+/** El documento y su registro de ese mes (lo crea si no existe). */
+async function obligacionYMes(id: string, mes: string) {
   if (!MES.test(mes)) throw falla("Mes inválido");
   const doc = await Obligacion.findById(buscarId(id));
   if (!doc) throw falla("No encontrado", 404);
   let m = doc.meses.find((x) => x.mes === mes);
   if (!m) {
-    doc.meses.push({ mes, pagado: false, valor: null });
+    doc.meses.push({ mes, pagado: false, valor: null, abonos: [] });
     m = doc.meses[doc.meses.length - 1];
   }
+  return { doc, m };
+}
+
+const filaDelMes = (doc: InstanceType<typeof Obligacion>, mes: string) =>
+  obligacionesDelMes([doc.toObject() as unknown as ObligacionPlana], mes)[0] ?? null;
+
+/** El check de pagado y/o el valor de ese mes (valor null = vuelve al base). */
+export async function marcarMes(id: string, mes: string, body: Record<string, unknown>) {
+  const { doc, m } = await obligacionYMes(id, mes);
   if (body.pagado !== undefined) {
     if (typeof body.pagado !== "boolean") throw falla("Pagado inválido");
     m.pagado = body.pagado;
   }
   if (body.valor !== undefined) m.valor = body.valor === null || body.valor === "" ? null : dinero(body.valor, "Valor");
   await doc.save();
-  return obligacionesDelMes([doc.toObject() as unknown as ObligacionPlana], mes)[0] ?? null;
+  return filaDelMes(doc, mes);
+}
+
+/** Abonos del mes: cuando cubren el valor, el mes queda pagado; si se quita uno, vuelve a pendiente. */
+function recalcularPagado(m: { pagado: boolean; valor: number | null; abonos: { monto: number }[] }, base: number) {
+  const abonado = m.abonos.reduce((s, a) => s + a.monto, 0);
+  m.pagado = redondear(abonado) >= (m.valor ?? base);
+}
+
+export async function abonarMes(id: string, mes: string, body: Record<string, unknown>) {
+  const { doc, m } = await obligacionYMes(id, mes);
+  const monto = dinero(body.monto, "Monto");
+  if (monto <= 0) throw falla("Escribe un monto mayor a 0");
+  const saldo = redondear((m.valor ?? doc.valor) - m.abonos.reduce((s, a) => s + a.monto, 0));
+  if (m.pagado || monto > saldo + 0.001) throw falla(`El abono no puede pasar el saldo (${Math.max(0, saldo).toFixed(2)})`);
+  const fecha = String(body.fecha ?? "");
+  if (!FECHA.test(fecha)) throw falla("Fecha inválida");
+  m.abonos.push({ monto, fecha, nota: texto(body.nota, "Nota", 300) });
+  recalcularPagado(m, doc.valor);
+  await doc.save();
+  return filaDelMes(doc, mes);
+}
+
+export async function quitarAbonoMes(id: string, mes: string, abonoId: string) {
+  const { doc, m } = await obligacionYMes(id, mes);
+  const i = m.abonos.findIndex((a) => String(a._id) === abonoId);
+  if (i < 0) throw falla("Abono no encontrado", 404);
+  m.abonos.splice(i, 1);
+  recalcularPagado(m, doc.valor);
+  await doc.save();
+  return filaDelMes(doc, mes);
 }
 
 // ——— Roles de pago ———
@@ -224,4 +272,58 @@ export async function cambiarEstadoRol(id: string, estado: unknown) {
 
 export async function eliminarRol(id: string) {
   await RolPago.findByIdAndDelete(buscarId(id));
+}
+
+// ——— Estado de resultados ———
+
+/** Las filas de gastos del Excel de Oscar; un mes nuevo arranca con estas en 0. */
+export const GASTOS_BASE = [
+  "Administración", "Supervisor", "Jefe de bodega", "Asistente de bodega", "Asesor comercial", "Vendedor 2",
+  "Asistente de gerencia", "Redes sociales / RRSS", "Alquiler", "Dominio", "Internet móvil", "Internet fijo",
+  "Luz", "Agua", "Contador", "IESS", "Pauta / Ads", "Amazon Prime", "Insumos", "Combustible", "Mantenimiento",
+];
+
+const LINEAS_COMISION = ["courier", "gestiones", "ventas"] as const;
+
+function comisiones(v: unknown, campo: string) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 100) throw falla(`${campo} inválido`);
+  return v.map((c: any) => ({ asesor: texto(c?.asesor, "Asesor", 120), valor: dinero(c?.valor, `Comisión de ${campo}`) }));
+}
+
+export async function leerEstado(mes: string) {
+  if (!MES.test(mes)) throw falla("Mes inválido");
+  const doc = await EstadoResultados.findOne({ mes }).lean();
+  if (doc) return doc;
+  return {
+    mes,
+    ingresos: { courier: 0, gestiones: 0, ventas: 0 },
+    costos: { courier: 0, envios: 0, gestiones: 0, productos: 0 },
+    comisiones: { courier: [], gestiones: [], ventas: [] },
+    gastos: GASTOS_BASE.map((concepto) => ({ concepto, valor: 0 })),
+    nuevo: true,
+  };
+}
+
+export async function guardarEstado(mes: string, body: Record<string, any>) {
+  if (!MES.test(mes)) throw falla("Mes inválido");
+  const i = body.ingresos ?? {};
+  const c = body.costos ?? {};
+  const k = body.comisiones ?? {};
+  if (!Array.isArray(body.gastos ?? []) || (body.gastos ?? []).length > 100) throw falla("Gastos inválidos");
+  const datos = {
+    mes,
+    ingresos: { courier: dinero(i.courier, "Courier"), gestiones: dinero(i.gestiones, "Gestiones"), ventas: dinero(i.ventas, "Ventas") },
+    costos: {
+      courier: dinero(c.courier, "Costo courier"),
+      envios: dinero(c.envios, "Envíos"),
+      gestiones: dinero(c.gestiones, "Costo gestiones"),
+      productos: dinero(c.productos, "Costo productos"),
+    },
+    comisiones: Object.fromEntries(LINEAS_COMISION.map((l) => [l, comisiones(k[l], l)])),
+    gastos: (body.gastos ?? [])
+      .map((g: any) => ({ concepto: texto(g?.concepto, "Concepto", 120), valor: dinero(g?.valor, "Gasto") }))
+      .filter((g: { concepto: string }) => g.concepto),
+  };
+  return EstadoResultados.findOneAndUpdate({ mes }, datos, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }).lean();
 }
