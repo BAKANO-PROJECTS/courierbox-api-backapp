@@ -8,6 +8,7 @@ import {
   exportInventario,
   exportVentas,
   reiniciarInventario,
+  vaciarInventario,
   getVenta,
   listInventario,
   listVentas,
@@ -35,6 +36,7 @@ router.get("/inventario/export", exportInventario);
 // Reemplaza todo el stock con un Excel: solo admin.
 const subirExcel = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 router.post("/inventario/reiniciar", adminOnly, subirExcel.single("archivo"), reiniciarInventario);
+router.delete("/inventario", adminOnly, vaciarInventario);
 
 // Sales — fixed segments first, so "/recordatorios" is not read as an id.
 router.get("/", listVentas);

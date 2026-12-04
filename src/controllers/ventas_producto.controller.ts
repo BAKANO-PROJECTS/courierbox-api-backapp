@@ -104,6 +104,16 @@ export async function updateInventario(req: Request, res: Response, next: NextFu
   }
 }
 
+/** Vacía el stock: borra todos los productos. Las ventas guardan su propio nombre, precio, costo y comisión. */
+export async function vaciarInventario(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const r = await models.productosInventario.deleteMany({});
+    res.status(200).json({ eliminados: r.deletedCount });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function exportInventario(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const items = await models.productosInventario.find().sort({ activo: -1, nombre: 1 }).lean();
