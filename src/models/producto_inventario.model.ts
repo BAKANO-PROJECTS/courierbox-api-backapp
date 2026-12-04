@@ -7,6 +7,7 @@ import mongoose, { Schema, type Document } from "mongoose";
  */
 export interface IProductoInventario extends Document {
   nombre: string;
+  descripcion: string;
   /** Retail unit price. */
   precio: number;
   /** Wholesale unit price. */
@@ -26,6 +27,7 @@ export interface IProductoInventario extends Document {
 const productoInventarioSchema = new Schema<IProductoInventario>(
   {
     nombre: { type: String, required: true, trim: true },
+    descripcion: { type: String, default: "", trim: true },
     precio: { type: Number, default: 0, min: 0 },
     precioMayorista: { type: Number, default: 0, min: 0 },
     costo: { type: Number, default: 0, min: 0 },

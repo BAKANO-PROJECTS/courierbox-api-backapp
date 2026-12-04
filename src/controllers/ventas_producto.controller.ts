@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { Types } from "mongoose";
+import xlsx from "xlsx";
 import { models } from "../models/index";
 import { METODOS_ENTREGA, type ICuotaCredito } from "../models/venta_producto.model";
 import { sendVentaProductoAdmin, sendVentaProductoCliente } from "../services/email.service";
@@ -16,6 +17,20 @@ import {
 } from "../services/venta_producto.service";
 import { endOfCalendarDate, toCalendarDate, todayAsCalendarDate } from "../utils/calendar-date";
 import { generarCasillero } from "../services/casillero.service";
+import { filaInventario, filaReporteVenta, leerFilasStock, nombreClave } from "../services/ventas_reporte.service";
+
+/** Responde un .xlsx con una sola hoja, como los otros reportes del sistema. */
+function enviarExcel(res: Response, filas: Record<string, unknown>[], hoja: string, archivo: string) {
+  const ws = xlsx.utils.json_to_sheet(filas);
+  ws["!cols"] = Object.keys(filas[0] ?? {}).map((k) => ({ wch: Math.max(12, k.length + 2) }));
+  const wb = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(wb, ws, hoja);
+  res.setHeader("Content-Disposition", `attachment; filename="${archivo}"`);
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.send(xlsx.write(wb, { type: "buffer", bookType: "xlsx" }));
+}
+
+const hoyArchivo = () => todayAsCalendarDate().toISOString().slice(0, 10);
 
 function getUser(req: Request) {
   return req.user as { userId: string; email: string; role: string } | undefined;
@@ -24,6 +39,30 @@ function getUser(req: Request) {
 /* ------------------------------------------------------------------ */
 /* Inventory                                                          */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Solo los campos que vienen, ya limpios. Montos de 0 o más y stock entero de 0
+ * o más: antes se guardaba lo que llegara y un stock mal tecleado quedaba negativo.
+ */
+function camposProducto(b: Record<string, unknown>): Record<string, unknown> & { nombre?: string } | { error: string } {
+  const out: Record<string, unknown> & { nombre?: string } = {};
+  if (b.nombre !== undefined) out.nombre = String(b.nombre ?? "").trim();
+  if (b.descripcion !== undefined) out.descripcion = String(b.descripcion ?? "").trim().slice(0, 1000);
+  if (b.notas !== undefined) out.notas = String(b.notas ?? "");
+  if (b.activo !== undefined) out.activo = Boolean(b.activo);
+  for (const k of ["precio", "precioMayorista", "costo", "comision"] as const) {
+    if (b[k] === undefined) continue;
+    const n = Number(b[k] === "" || b[k] === null ? 0 : b[k]);
+    if (!Number.isFinite(n) || n < 0) return { error: `${k} inválido` };
+    out[k] = toMoney(n);
+  }
+  if (b.stock !== undefined) {
+    const n = Number(b.stock === "" || b.stock === null ? 0 : b.stock);
+    if (!Number.isInteger(n) || n < 0) return { error: "El stock debe ser un número entero de 0 o más" };
+    out.stock = n;
+  }
+  return out;
+}
 
 export async function listInventario(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -40,19 +79,11 @@ export async function createInventario(req: Request, res: Response, next: NextFu
   try {
     const user = getUser(req);
     if (!user) return void res.status(401).json({ error: "Unauthorized" });
-    const { nombre, precio, precioMayorista, costo, comision, stock, notas } = req.body;
-    if (!nombre || !String(nombre).trim()) return void res.status(400).json({ error: "El nombre es obligatorio" });
+    const campos = camposProducto(req.body ?? {});
+    if ("error" in campos) return void res.status(400).json({ error: campos.error });
+    if (!campos.nombre) return void res.status(400).json({ error: "El nombre es obligatorio" });
 
-    const item = await models.productosInventario.create({
-      nombre: String(nombre).trim(),
-      precio: Math.max(Number(precio) || 0, 0),
-      precioMayorista: Math.max(Number(precioMayorista) || 0, 0),
-      costo: Math.max(Number(costo) || 0, 0),
-      comision: Math.max(Number(comision) || 0, 0),
-      stock: Number(stock) || 0,
-      notas: notas || "",
-      creadoPor: user.userId,
-    });
+    const item = await models.productosInventario.create({ ...campos, creadoPor: user.userId });
     res.status(201).json({ item });
   } catch (error) {
     next(error);
@@ -61,13 +92,73 @@ export async function createInventario(req: Request, res: Response, next: NextFu
 
 export async function updateInventario(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const patch: Record<string, unknown> = {};
-    for (const key of ["nombre", "precio", "precioMayorista", "costo", "comision", "stock", "activo", "notas"]) {
-      if (req.body[key] !== undefined) patch[key] = req.body[key];
-    }
+    if (!Types.ObjectId.isValid(String(req.params.id))) return void res.status(404).json({ error: "Producto no encontrado" });
+    const patch = camposProducto(req.body ?? {});
+    if ("error" in patch) return void res.status(400).json({ error: patch.error });
+    if (patch.nombre === "") return void res.status(400).json({ error: "El nombre es obligatorio" });
     const item = await models.productosInventario.findByIdAndUpdate(req.params.id, patch, { new: true }).lean();
     if (!item) return void res.status(404).json({ error: "Producto no encontrado" });
     res.status(200).json({ item });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function exportInventario(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const items = await models.productosInventario.find().sort({ activo: -1, nombre: 1 }).lean();
+    const filas = items.map(filaInventario);
+    enviarExcel(res, filas.length ? filas : [filaInventario({ nombre: "", stock: 0, precio: 0, precioMayorista: 0, costo: 0, comision: 0, activo: true })], "Stock", `stock_${hoyArchivo()}.xlsx`);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Reinicia el stock con un Excel (Item, Descripción, Cantidad, Precio, Costo,
+ * Comisión). El archivo pasa a ser todo el stock: los productos que no están se
+ * eliminan (Oscar no quiere ver los viejos en 0 o -1). Las ventas anteriores no
+ * cambian: guardan su propio nombre, precio, costo y comisión.
+ */
+export async function reiniciarInventario(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = getUser(req);
+    if (!user) return void res.status(401).json({ error: "Unauthorized" });
+    const archivo = (req as Request & { file?: { buffer: Buffer } }).file;
+    if (!archivo?.buffer?.length) return void res.status(400).json({ error: "Sube el Excel del stock" });
+
+    let filas: Record<string, unknown>[];
+    try {
+      const wb = xlsx.read(archivo.buffer, { type: "buffer" });
+      filas = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]!]!, { defval: "" });
+    } catch {
+      return void res.status(400).json({ error: "No se pudo leer el archivo; súbelo como Excel (.xlsx) o CSV" });
+    }
+    if (filas.length > 5000) return void res.status(400).json({ error: "El archivo tiene demasiadas filas (máximo 5000)" });
+    const { items, errores } = leerFilasStock(filas);
+    if (errores.length) return void res.status(400).json({ error: "Corrige el archivo; no se cambió nada", errores });
+
+    const existentes = await models.productosInventario.find().select("_id nombre").lean();
+    const porNombre = new Map(existentes.map((p) => [nombreClave(p.nombre), p._id]));
+    const tocados = new Set<string>();
+    const ops: any[] = [];
+    let creados = 0;
+    for (const it of items) {
+      const campos = { ...it, activo: true };
+      const id = porNombre.get(nombreClave(it.nombre));
+      if (id) {
+        tocados.add(String(id));
+        ops.push({ updateOne: { filter: { _id: id }, update: { $set: campos } } });
+      } else {
+        creados += 1;
+        ops.push({ insertOne: { document: { precioMayorista: 0, ...campos, creadoPor: user.userId } } });
+      }
+    }
+    const fuera = existentes.filter((p) => !tocados.has(String(p._id))).map((p) => p._id);
+    if (fuera.length) ops.push({ deleteMany: { filter: { _id: { $in: fuera } } } });
+    await models.productosInventario.bulkWrite(ops, { ordered: true });
+
+    res.status(200).json({ creados, actualizados: tocados.size, eliminados: fuera.length });
   } catch (error) {
     next(error);
   }
@@ -88,23 +179,7 @@ export async function updateInventario(req: Request, res: Response, next: NextFu
 export async function listVentas(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const take = Math.min(parseInt(req.query.limit as string) || 50, 200);
-    const { estadoPago, desde, hasta, clienteId } = req.query;
-
-    const filter: Record<string, any> = {};
-    if (estadoPago === "pendiente" || estadoPago === "parcial" || estadoPago === "pagado") {
-      filter.estadoPago = estadoPago;
-    }
-    // "Con saldo" is the working view: everything still owed, part-paid or not.
-    if (estadoPago === "con_saldo") filter.estadoPago = { $in: ["pendiente", "parcial"] };
-    if (clienteId && Types.ObjectId.isValid(String(clienteId))) filter.clienteId = clienteId;
-
-    const desdeFecha = toCalendarDate(desde);
-    const hastaFecha = endOfCalendarDate(hasta);
-    if (desdeFecha || hastaFecha) {
-      filter.fecha = {};
-      if (desdeFecha) filter.fecha.$gte = desdeFecha;
-      if (hastaFecha) filter.fecha.$lte = hastaFecha;
-    }
+    const filter = filtroVentas(req.query);
 
     const [items, totales] = await Promise.all([
       models.ventasProducto.find(filter).sort({ fecha: -1 }).limit(take).lean(),
@@ -115,6 +190,9 @@ export async function listVentas(req: Request, res: Response, next: NextFunction
             _id: null,
             ventas: { $sum: 1 },
             total: { $sum: "$total" },
+            subtotal: { $sum: "$subtotal" },
+            costo: { $sum: { $multiply: ["$costoUnitario", "$cantidad"] } },
+            comision: { $sum: { $multiply: ["$comisionUnitaria", "$cantidad"] } },
             cobrado: { $sum: "$valorPagado" },
             pendiente: { $sum: "$saldo" },
             conSaldo: { $sum: { $cond: [{ $gt: ["$saldo", 0] }, 1, 0] } },
@@ -132,11 +210,49 @@ export async function listVentas(req: Request, res: Response, next: NextFunction
         cobrado: toMoney(agg.cobrado),
         pendiente: toMoney(agg.pendiente),
         conSaldo: Number(agg.conSaldo || 0),
+        costo: toMoney(agg.costo),
+        comision: toMoney(agg.comision),
+        // Margen sobre el precio de los productos (sin envío), como en el inventario.
+        margen: toMoney((agg.subtotal || 0) - (agg.costo || 0) - (agg.comision || 0)),
       },
     });
   } catch (error) {
     next(error);
   }
+}
+
+/** Todas las ventas del filtro (sin el tope de la lista) en Excel, con costo, comisión y margen. */
+export async function exportVentas(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const items = await models.ventasProducto.find(filtroVentas(req.query)).sort({ fecha: -1 }).limit(20000).lean();
+    if (!items.length) return void res.status(404).json({ error: "No hay ventas en ese rango" });
+    const desde = String(req.query.desde || "inicio");
+    const hasta = String(req.query.hasta || hoyArchivo());
+    enviarExcel(res, items.map(filaReporteVenta), "Ventas", `ventas_${desde}_a_${hasta}.xlsx`);
+  } catch (error) {
+    next(error);
+  }
+}
+
+function filtroVentas(query: Request["query"]) {
+    const { estadoPago, desde, hasta, clienteId } = query;
+
+    const filter: Record<string, any> = {};
+    if (estadoPago === "pendiente" || estadoPago === "parcial" || estadoPago === "pagado") {
+      filter.estadoPago = estadoPago;
+    }
+    // "Con saldo" is the working view: everything still owed, part-paid or not.
+    if (estadoPago === "con_saldo") filter.estadoPago = { $in: ["pendiente", "parcial"] };
+    if (clienteId && Types.ObjectId.isValid(String(clienteId))) filter.clienteId = clienteId;
+
+    const desdeFecha = toCalendarDate(desde);
+    const hastaFecha = endOfCalendarDate(hasta);
+    if (desdeFecha || hastaFecha) {
+      filter.fecha = {};
+      if (desdeFecha) filter.fecha.$gte = desdeFecha;
+      if (hastaFecha) filter.fecha.$lte = hastaFecha;
+    }
+    return filter;
 }
 
 function normalizeCuotas(input: unknown): ICuotaCredito[] {
@@ -212,6 +328,24 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
     const clienteNombre = b.clienteNombre || cliente?.nombreOficial || "";
     const clienteEmail = b.clienteEmail || cliente?.email || "";
 
+    // El stock se descuenta antes de crear la venta y solo si alcanza: antes se
+    // restaba siempre después, y vender sin stock lo dejaba en -1, -2…
+    if (producto?._id) {
+      const descontado = await models.productosInventario.findOneAndUpdate(
+        { _id: producto._id, stock: { $gte: cantidad } },
+        { $inc: { stock: -cantidad } }
+      );
+      if (!descontado) {
+        const actual = await models.productosInventario.findById(producto._id).select("stock").lean();
+        const hay = Math.max(Number(actual?.stock) || 0, 0);
+        return void res.status(409).json({ error: `No hay stock suficiente de ${producto.nombre}: quedan ${hay}` });
+      }
+    }
+    const devolverStock = () =>
+      producto?._id
+        ? models.productosInventario.updateOne({ _id: producto._id }, { $inc: { stock: cantidad } }).catch(() => {})
+        : Promise.resolve();
+
     const venta = await models.ventasProducto.create({
       fecha: fechaVenta,
       vendedorNombre: b.vendedorNombre || user.email,
@@ -243,12 +377,10 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
       observacion: b.observacion || "",
       creadoPor: user.userId,
       updatedBy: user.userId,
+    }).catch(async (e) => {
+      await devolverStock();
+      throw e;
     });
-
-    // Decrement stock best-effort (never blocks the sale).
-    if (producto?._id) {
-      await models.productosInventario.findByIdAndUpdate(producto._id, { $inc: { stock: -cantidad } }).catch(() => {});
-    }
 
     // Product sales used to stop at their own screen: nothing reached the ledger,
     // so Estado de Resultados showed the expense of buying stock and none of the
