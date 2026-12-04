@@ -18,6 +18,7 @@ import {
 import { endOfCalendarDate, toCalendarDate, todayAsCalendarDate } from "../utils/calendar-date";
 import { generarCasillero } from "../services/casillero.service";
 import { filaInventario, filaReporteVenta, leerFilasStock, nombreClave } from "../services/ventas_reporte.service";
+import { armarLineas, totalesLineas, unidadesPorProducto } from "../services/venta_lineas";
 
 /** Responde un .xlsx con una sola hoja, como los otros reportes del sistema. */
 function enviarExcel(res: Response, filas: Record<string, unknown>[], hoja: string, archivo: string) {
@@ -289,22 +290,21 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
     if (!user) return void res.status(401).json({ error: "Unauthorized" });
     const b = req.body;
 
-    const cantidad = Math.max(Number(b.cantidad) || 1, 1);
-    const producto = b.productoId ? await models.productosInventario.findById(b.productoId).lean() : null;
-
-    // Price is automatic (from inventory) unless the seller overrode it.
-    const precioModo = b.precioModo === "manual" ? "manual" : "automatico";
-    const precioUnitario =
-      precioModo === "manual"
-        ? Math.max(Number(b.precioUnitario) || 0, 0)
-        : Math.max(Number(producto?.precio) || Number(b.precioUnitario) || 0, 0);
-    const costoUnitario = Math.max(Number(producto?.costo) || Number(b.costoUnitario) || 0, 0);
-    const comisionUnitaria = Math.max(Number(producto?.comision) || Number(b.comisionUnitaria) || 0, 0);
+    // Uno o varios items: cada uno con el precio, costo y comisión del inventario.
+    const crudas: Record<string, any>[] = Array.isArray(b.items) && b.items.length ? b.items : [b];
+    const ids = crudas.map((l) => String(l?.productoId ?? "")).filter((id) => Types.ObjectId.isValid(id));
+    const productos = new Map(
+      (await models.productosInventario.find({ _id: { $in: ids } }).lean()).map((p) => [String(p._id), p])
+    );
+    const armado = armarLineas(b, productos);
+    if ("error" in armado) return void res.status(400).json({ error: armado.error });
+    const lineas = armado.lineas;
+    const resumenItems = totalesLineas(lineas);
 
     const valorEnvio = Math.max(Number(b.valorEnvio) || 0, 0);
     const metodoEntrega = METODOS_ENTREGA.includes(b.metodoEntrega) ? b.metodoEntrega : "retiro_oficina";
-    const subtotal = precioUnitario * cantidad;
-    const total = subtotal + (metodoEntrega === "envio" ? valorEnvio : 0);
+    const subtotal = resumenItems.subtotal;
+    const total = toMoney(subtotal + (metodoEntrega === "envio" ? valorEnvio : 0));
 
     const esCredito = Boolean(b.esCredito);
     const cuotas = esCredito ? normalizeCuotas(b.cuotas) : [];
@@ -346,21 +346,22 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
 
     // El stock se descuenta antes de crear la venta y solo si alcanza: antes se
     // restaba siempre después, y vender sin stock lo dejaba en -1, -2…
-    if (producto?._id) {
-      const descontado = await models.productosInventario.findOneAndUpdate(
-        { _id: producto._id, stock: { $gte: cantidad } },
-        { $inc: { stock: -cantidad } }
-      );
-      if (!descontado) {
-        const actual = await models.productosInventario.findById(producto._id).select("stock").lean();
-        const hay = Math.max(Number(actual?.stock) || 0, 0);
-        return void res.status(409).json({ error: `No hay stock suficiente de ${producto.nombre}: quedan ${hay}` });
-      }
-    }
+    // Con varios items, si uno no alcanza se devuelve lo ya descontado y no se vende nada.
+    const descontados: [string, number][] = [];
     const devolverStock = () =>
-      producto?._id
-        ? models.productosInventario.updateOne({ _id: producto._id }, { $inc: { stock: cantidad } }).catch(() => {})
-        : Promise.resolve();
+      Promise.all(
+        descontados.map(([id, n]) => models.productosInventario.updateOne({ _id: id }, { $inc: { stock: n } }).catch(() => {}))
+      );
+    for (const [id, { nombre, cantidad: n }] of unidadesPorProducto(lineas)) {
+      const descontado = await models.productosInventario.findOneAndUpdate({ _id: id, stock: { $gte: n } }, { $inc: { stock: -n } });
+      if (!descontado) {
+        await devolverStock();
+        const actual = await models.productosInventario.findById(id).select("stock").lean();
+        const hay = Math.max(Number(actual?.stock) || 0, 0);
+        return void res.status(409).json({ error: `No hay stock suficiente de ${nombre}: quedan ${hay}` });
+      }
+      descontados.push([id, n]);
+    }
 
     const venta = await models.ventasProducto.create({
       fecha: fechaVenta,
@@ -369,13 +370,8 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
       clienteId: b.clienteId || undefined,
       clienteNombre,
       clienteEmail,
-      productoId: b.productoId || undefined,
-      productoNombre: producto?.nombre || b.productoNombre || "",
-      cantidad,
-      precioModo,
-      precioUnitario,
-      costoUnitario,
-      comisionUnitaria,
+      ...resumenItems,
+      items: lineas,
       metodoEntrega,
       valorEnvio,
       metodoPago: b.metodoPago || "",
@@ -438,6 +434,7 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
       productoNombre: venta.productoNombre,
       cantidad: venta.cantidad,
       precioUnitario: venta.precioUnitario,
+      items: lineas,
       subtotal: venta.subtotal,
       valorEnvio: venta.valorEnvio,
       total: venta.total,
@@ -449,8 +446,8 @@ export async function createVenta(req: Request, res: Response, next: NextFunctio
       saldo: venta.saldo,
       cuotas: venta.cuotas.map((c) => ({ fecha: c.fecha, monto: c.monto })),
       observacion: venta.observacion,
-      costoTotal: venta.costoUnitario * venta.cantidad,
-      comisionTotal: venta.comisionUnitaria * venta.cantidad,
+      costoTotal: toMoney(venta.costoUnitario * venta.cantidad),
+      comisionTotal: toMoney(venta.comisionUnitaria * venta.cantidad),
     };
     const adminRes = await sendVentaProductoAdmin(emailData);
     const clienteRes = venta.clienteEmail
@@ -506,6 +503,12 @@ export async function updateVenta(req: Request, res: Response, next: NextFunctio
 
     const b = req.body || {};
     const updates: Record<string, any> = {};
+
+    // Con varios items, precio, cantidad, costo y comisión van por item: no se reescriben como uno solo.
+    const camposDeItem = ["cantidad", "precioUnitario", "costoUnitario", "comisionUnitaria", "precioModo"];
+    if ((venta.items?.length ?? 0) > 1 && camposDeItem.some((k) => b[k] !== undefined)) {
+      return void res.status(400).json({ error: "Esta venta tiene varios items; su precio y cantidad no se editan desde aquí" });
+    }
 
     if (b.fecha !== undefined) updates.fecha = toCalendarDate(b.fecha) ?? todayAsCalendarDate();
     if (b.vendedorNombre !== undefined) updates.vendedorNombre = String(b.vendedorNombre || "");

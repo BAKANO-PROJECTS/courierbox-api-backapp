@@ -833,6 +833,8 @@ interface VentaProductoEmailData {
   productoNombre: string;
   cantidad: number;
   precioUnitario: number;
+  /** Con más de uno, el correo lista cada item. */
+  items?: { productoNombre: string; cantidad: number; subtotal: number }[];
   subtotal: number;
   valorEnvio: number;
   total: number;
@@ -864,6 +866,14 @@ function cuotasHtml(cuotas: { fecha: Date; monto: number }[]): string {
   return `<h3 style="color:#f57c00;margin:16px 0 8px">Plan de pago a crédito</h3><table style="width:100%;border-collapse:collapse;background:#1f1b17;border-radius:8px">${rows}</table>`;
 }
 
+/** Una fila por item si la venta tiene varios; si no, producto y precio unitario como siempre. */
+function productoRows(data: VentaProductoEmailData, money: (n: number) => string): string {
+  if (data.items && data.items.length > 1) {
+    return data.items.map((it, i) => ventaRow(`${it.productoNombre} × ${it.cantidad}`, money(it.subtotal), i % 2 === 1)).join("");
+  }
+  return ventaRow("Producto", `${data.productoNombre} × ${data.cantidad}`) + ventaRow("Precio unitario", money(data.precioUnitario), true);
+}
+
 const entregaLabel = (m: string) => (m === "envio" ? "Envío a domicilio" : "Retiro en oficina");
 
 /** Full sale detail for the admin, cost and commission included. */
@@ -875,8 +885,7 @@ export async function sendVentaProductoAdmin(data: VentaProductoEmailData): Prom
     const rows =
       ventaRow("Vendedor", data.vendedorNombre) +
       ventaRow("Cliente", data.clienteNombre, true) +
-      ventaRow("Producto", `${data.productoNombre} × ${data.cantidad}`) +
-      ventaRow("Precio unitario", money(data.precioUnitario), true) +
+      productoRows(data, money) +
       ventaRow("Subtotal", money(data.subtotal)) +
       ventaRow("Entrega", entregaLabel(data.metodoEntrega), true) +
       ventaRow("Valor de envío", money(data.valorEnvio)) +
@@ -909,8 +918,7 @@ export async function sendVentaProductoCliente(
   try {
     const money = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
     const rows =
-      ventaRow("Producto", `${data.productoNombre} × ${data.cantidad}`) +
-      ventaRow("Precio unitario", money(data.precioUnitario), true) +
+      productoRows(data, money) +
       ventaRow("Subtotal", money(data.subtotal)) +
       ventaRow("Entrega", entregaLabel(data.metodoEntrega), true) +
       ventaRow("Valor de envío", money(data.valorEnvio)) +
