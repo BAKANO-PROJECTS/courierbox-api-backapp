@@ -248,6 +248,12 @@ function filtroVentas(query: Request["query"]) {
     const { estadoPago, desde, hasta, clienteId } = query;
 
     const filter: Record<string, any> = {};
+    // Búsqueda del panel: cliente, item o asesor, sin distinguir mayúsculas.
+    const q = String(query.q ?? "").trim().slice(0, 100);
+    if (q) {
+      const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      filter.$or = [{ clienteNombre: re }, { productoNombre: re }, { vendedorNombre: re }];
+    }
     if (estadoPago === "pendiente" || estadoPago === "parcial" || estadoPago === "pagado") {
       filter.estadoPago = estadoPago;
     }
