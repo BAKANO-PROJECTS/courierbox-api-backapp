@@ -13,6 +13,7 @@ type VentaReporte = {
   productoNombre?: string;
   cantidad: number;
   precioUnitario: number;
+  items?: unknown[];
   subtotal: number;
   valorEnvio?: number;
   metodoEntrega?: string;
@@ -45,7 +46,8 @@ export function filaReporteVenta(v: VentaReporte) {
     Cliente: v.clienteNombre || "",
     Producto: v.productoNombre || "",
     Cantidad: v.cantidad,
-    "Precio unitario": toMoney(v.precioUnitario),
+    // Con varios items el precio es de cada uno; el producto ya los lista.
+    "Precio unitario": (v.items?.length ?? 0) > 1 ? "" : toMoney(v.precioUnitario),
     Subtotal: toMoney(v.subtotal),
     Envío: v.metodoEntrega === "envio" ? toMoney(v.valorEnvio) : 0,
     Total: toMoney(v.total),

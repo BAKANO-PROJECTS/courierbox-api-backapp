@@ -53,6 +53,18 @@ export interface ICuotaCredito {
   recordatorioEnviado: boolean;
 }
 
+/** Un item de la venta, con su precio, costo y comisión al momento de vender. */
+export interface IVentaItem {
+  productoId?: mongoose.Types.ObjectId;
+  productoNombre: string;
+  cantidad: number;
+  precioModo: PrecioModo;
+  precioUnitario: number;
+  costoUnitario: number;
+  comisionUnitaria: number;
+  subtotal: number;
+}
+
 export interface IVentaProducto extends Document {
   fecha: Date;
   vendedorNombre: string;
@@ -61,8 +73,12 @@ export interface IVentaProducto extends Document {
   clienteNombre: string;
   clienteEmail: string;
   productoId?: mongoose.Types.ObjectId;
+  /** Resumen de los items ("iPhone, Funda × 2"); con un solo item, su nombre. */
   productoNombre: string;
+  /** Unidades de todos los items. */
   cantidad: number;
+  /** Los items de la venta. Las ventas viejas no lo tienen: son de un solo producto. */
+  items: IVentaItem[];
   precioModo: PrecioModo;
   /** Applied unit price (auto from inventory, or manually overridden). */
   precioUnitario: number;
@@ -120,6 +136,20 @@ const cuotaSchema = new Schema<ICuotaCredito>(
   { _id: true }
 );
 
+const itemSchema = new Schema<IVentaItem>(
+  {
+    productoId: { type: Schema.Types.ObjectId, ref: "ProductoInventario" },
+    productoNombre: { type: String, default: "" },
+    cantidad: { type: Number, default: 1, min: 1 },
+    precioModo: { type: String, enum: ["automatico", "manual"], default: "automatico" },
+    precioUnitario: { type: Number, default: 0, min: 0 },
+    costoUnitario: { type: Number, default: 0, min: 0 },
+    comisionUnitaria: { type: Number, default: 0, min: 0 },
+    subtotal: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const ventaProductoSchema = new Schema<IVentaProducto>(
   {
     fecha: { type: Date, default: Date.now },
@@ -131,6 +161,7 @@ const ventaProductoSchema = new Schema<IVentaProducto>(
     productoId: { type: Schema.Types.ObjectId, ref: "ProductoInventario" },
     productoNombre: { type: String, default: "" },
     cantidad: { type: Number, default: 1, min: 1 },
+    items: { type: [itemSchema], default: [] },
     precioModo: { type: String, enum: ["automatico", "manual"], default: "automatico" },
     precioUnitario: { type: Number, default: 0, min: 0 },
     costoUnitario: { type: Number, default: 0, min: 0 },
