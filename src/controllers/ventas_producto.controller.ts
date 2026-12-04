@@ -192,7 +192,7 @@ export async function listVentas(req: Request, res: Response, next: NextFunction
     const take = Math.min(parseInt(req.query.limit as string) || 50, 200);
     const filter = filtroVentas(req.query);
 
-    const [items, totales] = await Promise.all([
+    const [items, totales, productos] = await Promise.all([
       models.ventasProducto.find(filter).sort({ fecha: -1 }).limit(take).lean(),
       models.ventasProducto.aggregate([
         { $match: filter },
@@ -210,6 +210,32 @@ export async function listVentas(req: Request, res: Response, next: NextFunction
           },
         },
       ]),
+      // Por producto: las ventas de varios items se abren en sus líneas; las viejas son una sola línea.
+      models.ventasProducto.aggregate([
+        { $match: filter },
+        {
+          $project: {
+            lineas: {
+              $cond: [
+                { $gt: [{ $size: { $ifNull: ["$items", []] } }, 0] },
+                "$items",
+                [{ productoNombre: "$productoNombre", cantidad: "$cantidad", subtotal: "$subtotal", costoUnitario: "$costoUnitario", comisionUnitaria: "$comisionUnitaria" }],
+              ],
+            },
+          },
+        },
+        { $unwind: "$lineas" },
+        {
+          $group: {
+            _id: "$lineas.productoNombre",
+            unidades: { $sum: "$lineas.cantidad" },
+            vendido: { $sum: "$lineas.subtotal" },
+            costo: { $sum: { $multiply: ["$lineas.costoUnitario", "$lineas.cantidad"] } },
+            comision: { $sum: { $multiply: ["$lineas.comisionUnitaria", "$lineas.cantidad"] } },
+          },
+        },
+        { $sort: { vendido: -1 } },
+      ]),
     ]);
 
     const agg = totales[0] || {};
@@ -225,7 +251,16 @@ export async function listVentas(req: Request, res: Response, next: NextFunction
         comision: toMoney(agg.comision),
         // Margen sobre el precio de los productos (sin envío), como en el inventario.
         margen: toMoney((agg.subtotal || 0) - (agg.costo || 0) - (agg.comision || 0)),
+        vendido: toMoney(agg.subtotal),
       },
+      porProducto: productos.map((p) => ({
+        producto: p._id || "Sin nombre",
+        unidades: Number(p.unidades || 0),
+        vendido: toMoney(p.vendido),
+        costo: toMoney(p.costo),
+        comision: toMoney(p.comision),
+        margen: toMoney((p.vendido || 0) - (p.costo || 0) - (p.comision || 0)),
+      })),
     });
   } catch (error) {
     next(error);
