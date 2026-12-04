@@ -1,9 +1,13 @@
 import { Router } from "express";
+import multer from "multer";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
 import {
   createInventario,
   createVenta,
   eliminarAbono,
+  exportInventario,
+  exportVentas,
+  reiniciarInventario,
   getVenta,
   listInventario,
   listVentas,
@@ -27,10 +31,15 @@ const adminOnly = requireRole(["admin", "gerencia", "superadmin"]);
 router.get("/inventario", listInventario);
 router.post("/inventario", createInventario);
 router.patch("/inventario/:id", updateInventario);
+router.get("/inventario/export", exportInventario);
+// Reemplaza todo el stock con un Excel: solo admin.
+const subirExcel = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+router.post("/inventario/reiniciar", adminOnly, subirExcel.single("archivo"), reiniciarInventario);
 
 // Sales — fixed segments first, so "/recordatorios" is not read as an id.
 router.get("/", listVentas);
 router.post("/", createVenta);
+router.get("/export", exportVentas);
 router.get("/recordatorios", recordatoriosCobro);
 router.get("/clientes", buscarClientesVenta);
 router.post("/clientes", crearClienteVenta);
