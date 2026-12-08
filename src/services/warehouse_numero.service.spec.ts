@@ -18,12 +18,12 @@ vi.mock("../models/index", () => ({
       },
     },
     paquetes: {
-      // Lo que calcularía el pipeline: el número más alto dentro de cada WR.
+      // Lo que calcularía el pipeline: solo los warehouses de TP (8 dígitos).
       aggregate: async () => {
-        const nums = db.wrs.map((w) => Number(w.match(/\d+/)?.[0] ?? 0));
+        const nums = db.wrs.filter((w) => /^\d{8}$/.test(w)).map(Number);
         return nums.length ? [{ max: Math.max(...nums) }] : [];
       },
-      exists: async (f: { wr: { $in: string[] } }) => (f.wr.$in.some((w) => db.wrs.includes(w)) ? { _id: "x" } : null),
+      exists: async (f: { wr: string }) => (db.wrs.includes(f.wr) ? { _id: "x" } : null),
     },
   },
 }));
@@ -41,20 +41,30 @@ describe("numeración de warehouses", () => {
     expect(formatearWr(123456789)).toBe("123456789");
   });
 
-  it("la primera vez sigue la secuencia de TP desde el mayor WR guardado", async () => {
-    db.wrs = ["WR839943", "00040273", "WR846668 DIVIDIDO"];
-    expect(await siguienteWr()).toBe("00846669");
-    expect(await siguienteWr()).toBe("00846670");
+  it("sigue la secuencia de warehouses de TP e ignora los IDs de caja WR…", async () => {
+    db.wrs = ["WR839943", "00040300", "WR846668 DIVIDIDO"];
+    expect(await siguienteWr()).toBe("00040301");
+    expect(await siguienteWr()).toBe("00040302");
   });
 
-  it("sin warehouses previos arranca en 1", async () => {
-    expect(await siguienteWr()).toBe("00000001");
+  it("sin warehouses de TP guardados arranca después del último visto en TP", async () => {
+    db.wrs = ["WR839943"];
+    expect(await siguienteWr()).toBe("00040274");
   });
 
-  it("salta un número que ya entró por el Excel de TP, con o sin prefijo", async () => {
-    db.contador = 10;
-    db.wrs = ["WR11", "00000012"];
-    expect(await siguienteWr()).toBe("00000013");
+  it("WR_INICIO sube el punto de partida al hacer el corte", async () => {
+    process.env.WR_INICIO = "40500";
+    try {
+      expect(await siguienteWr()).toBe("00040501");
+    } finally {
+      delete process.env.WR_INICIO;
+    }
+  });
+
+  it("salta un número que ya entró por el Excel de TP", async () => {
+    db.contador = 40280;
+    db.wrs = ["00040281"];
+    expect(await siguienteWr()).toBe("00040282");
   });
 
   it("nunca repite un número aunque se pidan muchos a la vez", async () => {

@@ -2,34 +2,28 @@ import { models } from "../models/index";
 
 /**
  * Numeración propia de warehouses. Un contador atómico ($inc) en `contadores`
- * con `_id: "wr"`. La primera vez se siembra con el mayor número que ya hay en
- * `paquetes.wr` (los de TP: "WR846668", "00040274"…), así la secuencia sigue
- * donde quedó TP en vez de arrancar en 1.
+ * con `_id: "wr"`. La primera vez se siembra con el mayor warehouse de TP ya
+ * guardado (8 dígitos, "00040273") o con WR_INICIO, lo que sea mayor, así la
+ * secuencia sigue donde quedó TP. Los "WR846668" del Excel son IDs de caja de
+ * otra serie y no cuentan: sembrar con ellos saltaría a 00846669.
  */
+
+/** Último warehouse visto en TP el 2026-12-08; súbelo con WR_INICIO al hacer el corte. */
+const WR_INICIO_DEFECTO = 40273;
+const wrInicio = () => Number(process.env.WR_INICIO) || WR_INICIO_DEFECTO;
 
 const CLAVE = "wr";
 
 export const formatearWr = (n: number) => String(n).padStart(8, "0");
 
-/** El mayor número guardado en un WR, ignora el prefijo que traiga. */
+/** El mayor warehouse con formato de TP (8 dígitos) ya guardado. */
 export async function maxWrGuardado(): Promise<number> {
   const [r] = await models.paquetes.aggregate<{ max: number }>([
-    { $match: { wr: /\d/ } },
-    {
-      $project: {
-        n: {
-          $convert: {
-            input: { $let: { vars: { m: { $regexFind: { input: "$wr", regex: /\d+/ } } }, in: "$$m.match" } },
-            to: "long",
-            onError: 0,
-            onNull: 0,
-          },
-        },
-      },
-    },
+    { $match: { wr: /^\d{8}$/ } },
+    { $project: { n: { $convert: { input: "$wr", to: "long", onError: 0, onNull: 0 } } } },
     { $group: { _id: null, max: { $max: "$n" } } },
   ]);
-  return Number(r?.max ?? 0);
+  return Math.max(Number(r?.max ?? 0), wrInicio());
 }
 
 async function incrementar(): Promise<number | null> {
@@ -60,7 +54,7 @@ export async function siguienteWr(): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const n = await siguienteNumero();
     const wr = formatearWr(n);
-    const usado = await models.paquetes.exists({ wr: { $in: [wr, `WR${n}`] } });
+    const usado = await models.paquetes.exists({ wr });
     if (!usado) return wr;
   }
   throw new Error("No se encontró un número de warehouse libre");
