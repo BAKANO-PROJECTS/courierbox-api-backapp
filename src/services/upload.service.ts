@@ -140,6 +140,10 @@ export async function uploadLogoAliado(buffer: Buffer): Promise<UploadResult> {
   return uploadBuffer(buffer, "courierbox/aliados/logos");
 }
 
+export async function uploadWarehouseImagen(buffer: Buffer): Promise<UploadResult> {
+  return uploadBuffer(buffer, "courierbox/warehouses");
+}
+
 export async function uploadComprobanteRetiro(buffer: Buffer): Promise<UploadResult> {
   return uploadBuffer(buffer, "courierbox/counter/comprobantes");
 }
