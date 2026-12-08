@@ -225,7 +225,7 @@ const isoEcuador = (d: Date | string | undefined) => (d ? hoyEcuador(new Date(d)
 export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
   const [facturas, ventas, gestiones] = await Promise.all([
     models.facturas
-      .find({ estado: { $in: ["pendiente", "verificando"] } }, { numeroFactura: 1, facturadoA: 1, totalGeneral: 1, createdAt: 1 })
+      .find({ estado: { $in: ["pendiente", "verificando"] } }, { numeroFactura: 1, facturadoA: 1, totalGeneral: 1, pagado: 1, createdAt: 1 })
       .sort({ createdAt: -1 })
       .limit(500)
       .lean(),
@@ -250,7 +250,7 @@ export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
       cliente: f.facturadoA?.razonSocial || "Sin nombre",
       tipo: "courier",
       referencia: f.numeroFactura ? `Factura ${f.numeroFactura}` : "Factura",
-      saldo: redondear(f.totalGeneral || 0),
+      saldo: redondear((f.totalGeneral || 0) - (f.pagado || 0)),
       total: redondear(f.totalGeneral || 0),
       fecha: isoEcuador(f.createdAt),
       asesor: "",
