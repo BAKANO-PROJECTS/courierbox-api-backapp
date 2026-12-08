@@ -603,6 +603,11 @@ export async function sendFacturaEmitida(params: {
   totalGeneral: number;
   pdfUrl?: string;
   paquetes?: Array<{ referencia?: string; descripcion?: string; pesoLb?: number }>;
+  /** Factura libre: servicios, ítems y seguro escritos a mano. */
+  lineas?: Array<{ descripcion: string; cantidad: number; total: number }>;
+  descuento?: number;
+  /** DD/MM/AAAA */
+  fechaVencimiento?: string;
   portalUrl?: string;
 }): Promise<EmailDeliveryResult> {
   const client = getClient();
@@ -659,10 +664,13 @@ export async function sendFacturaEmitida(params: {
             }
 
             <table style="width:100%; border-collapse:collapse; margin:18px 0; padding:12px; background:#252525; border-radius:8px;">
-              ${linea(`Flete (${(Number(params.pesoTotalLb) || 0).toFixed(2)} lb)`, money(params.totalFlete))}
-              ${linea("Arancel", money(params.totalArancel))}
+              ${(params.lineas ?? []).map((l) => linea(`${escapeEmailHtml(l.descripcion)} × ${Number(l.cantidad) || 0}`, money(l.total))).join("")}
+              ${!params.lineas || params.totalFlete > 0 ? linea(`Flete (${(Number(params.pesoTotalLb) || 0).toFixed(2)} lb)`, money(params.totalFlete)) : ""}
+              ${!params.lineas || params.totalArancel > 0 ? linea("Arancel", money(params.totalArancel)) : ""}
+              ${params.descuento ? linea("Descuento", `-${money(params.descuento)}`) : ""}
               ${linea("IVA", money(params.totalIva))}
               ${linea("Total a pagar", money(params.totalGeneral), true)}
+              ${params.fechaVencimiento ? linea("Vence", escapeEmailHtml(params.fechaVencimiento)) : ""}
             </table>
 
             ${

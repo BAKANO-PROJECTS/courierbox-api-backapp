@@ -22,6 +22,7 @@ import {
   deletePerfilCliente,
   anular,
 } from "../controllers/facturacion.controller";
+import { emitirFacturaLibre, enviarEmailFactura, previewFacturaLibre, resolverPendienteContifico } from "../controllers/facturacion_libre.controller";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -45,6 +46,11 @@ facturacionRouter.delete("/cliente/:id/perfiles/:perfilId", requireAuth, counter
 facturacionRouter.post("/:facturaId/sri", requireAuth, counterAccess, sincronizarSri);
 facturacionRouter.get("/detalle/:facturaId", requireAuth, counterAccess, getFacturaDetalle);
 facturacionRouter.post("/generar", requireAuth, counterAccess, generarFactura);
+// Factura libre: cliente + warehouses y/o servicios, ítems, seguro, descuento y vencimiento.
+facturacionRouter.post("/libre/preview", requireAuth, counterAccess, previewFacturaLibre);
+facturacionRouter.post("/libre", requireAuth, counterAccess, emitirFacturaLibre);
+facturacionRouter.post("/:facturaId/email", requireAuth, counterAccess, enviarEmailFactura);
+facturacionRouter.post("/:facturaId/contifico-pendiente/resuelto", requireAuth, financeOnly, resolverPendienteContifico);
 facturacionRouter.get("/pendientes/:casillero", getFacturasPendientes);
 facturacionRouter.post("/pagar", upload.single("comprobante"), registrarPago);
 facturacionRouter.post("/confirmar/:facturaId", requireAuth, financeOnly, confirmarPago);

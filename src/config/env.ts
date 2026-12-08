@@ -57,6 +57,13 @@ const schema = z.object({
   // reembolso de impuestos, sin IVA.
   CONTIFICO_PRODUCTO_FLETE: z.string().default("CATB01"),
   CONTIFICO_PRODUCTO_ARANCEL: z.string().default("REEMB"),
+  // Factura libre (servicios, ítems y seguro): los detalles de Contifico no
+  // llevan texto propio, cada línea necesita un producto del catálogo, y la
+  // descripción escrita por el counter viaja en la descripción del documento.
+  // Por defecto reutiliza el servicio de courier; crear un producto "SERVICIOS
+  // VARIOS" (tipo servicio) en Contifico y poner aquí su código para que el
+  // RIDE lo nombre aparte.
+  CONTIFICO_PRODUCTO_SERVICIO: z.string().default("CATB01"),
   STORAGE_BASE_URL: z.string().default("/uploads"),
 
   // --- Cloudinary ---
