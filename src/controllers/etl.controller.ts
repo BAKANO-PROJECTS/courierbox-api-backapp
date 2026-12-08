@@ -87,7 +87,7 @@ export async function buscarClientesMaster(req: Request, res: Response, next: Ne
     const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     const clientes = await models.masterClientes
       .find({ $or: [{ nombreOficial: rx }, { codigoCasillero: rx }, { cedulaRuc: rx }] })
-      .select("nombreOficial codigoCasillero cedulaRuc email telefono")
+      .select("nombreOficial codigoCasillero cedulaRuc email telefono direccion")
       .limit(20)
       .lean();
     res.status(200).json({ clientes });

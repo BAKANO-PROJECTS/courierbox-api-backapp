@@ -3,6 +3,7 @@ import { User } from "./user.model";
 import { MasterCliente } from "./master_cliente.model";
 import { ClienteAlias } from "./cliente_alias.model";
 import { Paquete } from "./paquete.model";
+import { Contador } from "./contador.model";
 import { Factura } from "./factura.model";
 import { FeeConfig } from "./fee_config.model";
 import { PurchaseOrder } from "./purchase_order.model";
@@ -33,6 +34,7 @@ export const models = {
   masterClientes: MasterCliente,
   clienteAliases: ClienteAlias,
   paquetes: Paquete,
+  contadores: Contador,
   facturas: Factura,
   feeConfigs: FeeConfig,
   purchaseOrders: PurchaseOrder,

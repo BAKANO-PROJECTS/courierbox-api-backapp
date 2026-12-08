@@ -74,7 +74,7 @@ export interface INotificacion extends Document {
   destinatario: string;
   destinatarioTelefono?: string;
   destinatarioNombre?: string;
-  operacionTipo: "gestion_compra" | "envio" | "factura" | "solicitud";
+  operacionTipo: "gestion_compra" | "envio" | "factura" | "solicitud" | "paquete";
   operacionId: mongoose.Types.ObjectId;
   idempotencyKey: string;
   /**
@@ -122,7 +122,7 @@ const notificacionSchema = new Schema<INotificacion>(
     destinatario: { type: String, default: "", trim: true, lowercase: true },
     destinatarioTelefono: { type: String, default: "", trim: true },
     destinatarioNombre: { type: String, default: "", trim: true },
-    operacionTipo: { type: String, enum: ["gestion_compra", "envio", "factura", "solicitud"], required: true },
+    operacionTipo: { type: String, enum: ["gestion_compra", "envio", "factura", "solicitud", "paquete"], required: true },
     operacionId: { type: Schema.Types.ObjectId, required: true },
     idempotencyKey: { type: String, required: true, unique: true },
     estado: {
