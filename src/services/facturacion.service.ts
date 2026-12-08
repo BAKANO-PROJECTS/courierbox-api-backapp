@@ -795,6 +795,10 @@ export async function anularFactura(
     return { exito: false, error: "La factura ya está pagada. Registra la devolución del pago antes de anularla.", status: 409 };
   }
 
+  if ((factura.pagado || 0) > 0 || (factura.porVerificar || 0) > 0) {
+    return { exito: false, error: "La factura tiene pagos registrados. Devuelve o anula esos pagos antes de anularla.", status: 409 };
+  }
+
   const entregadas = await models.paquetes.countDocuments({ facturaId: factura._id, estado: "despachado" });
   if (entregadas > 0) {
     return { exito: false, error: `${entregadas} caja(s) de esta factura ya se entregaron. Anula primero el retiro en el counter.`, status: 409 };

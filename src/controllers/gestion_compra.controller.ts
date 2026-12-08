@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import xlsx from "xlsx";
 import * as GestionCompraService from "../services/gestion_compra.service.js";
+import { saldoGestion } from "../services/gestion_saldo.js";
 import { uploadGestionCompraImagen } from "../services/upload.service.js";
 import { models } from "../models/index.js";
 import { htmlToPdf } from "../services/pdf.service.js";
@@ -78,8 +79,8 @@ function buildExportRows(gestiones: any[]) {
     const comision = Number(g.valorComision || 0);
     const costoVenta = Number(g.costoVenta || 0);
     const margenNeto = valorTotal - comision - costoVenta;
-    const pagado = Number(g.valorPagado || 0);
-    const saldoPendiente = Math.max(0, valorTotal - pagado);
+    const saldoPendiente = saldoGestion(g);
+    const pagado = valorTotal - saldoPendiente;
 
     return {
       Fecha: g.createdAt ? new Date(g.createdAt).toLocaleDateString("es-EC") : "—",

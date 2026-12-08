@@ -1,23 +1,30 @@
 import type { Request, Response, NextFunction } from "express";
+import type { PipelineStage } from "mongoose";
 import { models } from "../models/index";
 
 function getUser(req: Request) {
   return req.user as { userId: string; email: string; role: string } | undefined;
 }
 
+/** `?desde=YYYY-MM-DD&hasta=YYYY-MM-DD`, both inclusive; days are stored at UTC midnight. */
+function rangoFecha(req: Request): Record<string, any> {
+  const { desde, hasta } = req.query;
+  const query: Record<string, any> = {};
+  if (!desde && !hasta) return query;
+  query.fecha = {};
+  if (desde) query.fecha.$gte = new Date(desde as string);
+  if (hasta) {
+    const end = new Date(hasta as string);
+    end.setUTCHours(23, 59, 59, 999);
+    query.fecha.$lte = end;
+  }
+  return query;
+}
+
 export async function listProduccion(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { desde, hasta, limit, offset } = req.query;
-    const query: Record<string, any> = {};
-    if (desde || hasta) {
-      query.fecha = {};
-      if (desde) query.fecha.$gte = new Date(desde as string);
-      if (hasta) {
-        const end = new Date(hasta as string);
-        end.setHours(23, 59, 59, 999);
-        query.fecha.$lte = end;
-      }
-    }
+    const { limit, offset } = req.query;
+    const query = rangoFecha(req);
     const take = Math.min(parseInt(limit as string) || 50, 200);
     const skip = parseInt(offset as string) || 0;
 
@@ -65,11 +72,13 @@ export async function createProduccion(req: Request, res: Response, next: NextFu
   }
 }
 
-export async function resumenProduccion(_req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function resumenProduccion(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const query = rangoFecha(req);
+    // Without a range it keeps the old meaning: the last 30 days registered.
+    const ventana: PipelineStage[] = query.fecha ? [{ $match: query }] : [{ $sort: { fecha: -1 } }, { $limit: 30 }];
     const rows = await models.produccionDiaria.aggregate([
-      { $sort: { fecha: -1 } },
-      { $limit: 30 },
+      ...ventana,
       {
         $group: {
           _id: null,

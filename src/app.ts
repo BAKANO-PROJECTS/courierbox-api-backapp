@@ -16,6 +16,7 @@ import userRouter from "./routes/user.routes";
 import { etlRouter } from "./routes/etl.routes";
 import { facturacionRouter } from "./routes/facturacion.routes";
 import { conciliacionRouter } from "./routes/conciliacion.routes";
+import { pagosFacturaRouter } from "./routes/pago_factura.routes";
 import { asesoriaRouter } from "./routes/asesoria.routes";
 import costosRouter from "./routes/costos.routes";
 import enviosRouter from "./routes/envios.routes";
@@ -100,6 +101,7 @@ export function createApp() {
   app.use("/api/v1/etl", etlRouter);
   app.use("/api/v1/facturacion", facturacionRouter);
   app.use("/api/v1/conciliacion", conciliacionRouter);
+  app.use("/api/v1/pagos-factura", pagosFacturaRouter);
   app.use("/api/v1/asesoria", asesoriaRouter);
   app.use("/api/v1/costos", costosRouter);
   app.use("/api/v1/envios", enviosRouter);

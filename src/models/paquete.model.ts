@@ -8,6 +8,27 @@ export type EstadoPaquete =
   | "pagado"
   | "despachado";
 
+export const INSTRUCCIONES = ["ninguna", "aereo", "maritimo", "terrestre"] as const;
+export const TIPOS_WAREHOUSE = ["ninguno", "refrigerado", "express"] as const;
+
+/** Una línea de la tabla de piezas del warehouse nativo (medidas en pulgadas). */
+export interface IPieza {
+  carrier: string;
+  tracking: string;
+  descripcion: string;
+  valor: number;
+  largo: number;
+  ancho: number;
+  alto: number;
+  /** Peso de UNA pieza; la línea pesa pesoLb × cantidad. */
+  pesoLb: number;
+  cantidad: number;
+  /** ft³ de la línea completa: L·W·H / 1728 × cantidad. */
+  volumen: number;
+  /** Peso volumétrico de UNA pieza: L·W·H / divisor. */
+  pesoVol: number;
+}
+
 export interface IPaquete extends Document {
   wr: string;
   sh: string;
@@ -32,6 +53,17 @@ export interface IPaquete extends Document {
   masterClienteId: mongoose.Types.ObjectId | null;
   estado: EstadoPaquete;
   facturaId: mongoose.Types.ObjectId | null;
+  // Warehouse creado en CourierBox (no viene del Excel de TP). Todo opcional:
+  // las cajas importadas no los tienen.
+  shipperId?: mongoose.Types.ObjectId | null;
+  shipperNombre?: string;
+  instrucciones?: (typeof INSTRUCCIONES)[number];
+  tipo?: (typeof TIPOS_WAREHOUSE)[number];
+  agenteId?: mongoose.Types.ObjectId | null;
+  imagenUrl?: string;
+  firmaNombre?: string;
+  firmaUrl?: string;
+  piezas?: IPieza[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -64,6 +96,35 @@ const paqueteSchema = new Schema<IPaquete>(
       default: "importado",
     },
     facturaId: { type: Schema.Types.ObjectId, ref: "Factura", default: null },
+    shipperId: { type: Schema.Types.ObjectId, ref: "MasterCliente" },
+    shipperNombre: { type: String },
+    instrucciones: { type: String, enum: INSTRUCCIONES },
+    tipo: { type: String, enum: TIPOS_WAREHOUSE },
+    agenteId: { type: Schema.Types.ObjectId, ref: "User" },
+    imagenUrl: { type: String },
+    firmaNombre: { type: String },
+    firmaUrl: { type: String },
+    piezas: {
+      type: [
+        new Schema<IPieza>(
+          {
+            carrier: { type: String, default: "" },
+            tracking: { type: String, default: "" },
+            descripcion: { type: String, default: "" },
+            valor: { type: Number, default: 0 },
+            largo: { type: Number, required: true },
+            ancho: { type: Number, required: true },
+            alto: { type: Number, required: true },
+            pesoLb: { type: Number, required: true },
+            cantidad: { type: Number, default: 1 },
+            volumen: { type: Number, default: 0 },
+            pesoVol: { type: Number, default: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true, versionKey: false }
 );

@@ -25,7 +25,7 @@ interface NotificationInput {
   /** Enables the WhatsApp channel when `canales` includes it. */
   destinatarioTelefono?: string;
   destinatarioNombre?: string;
-  operacionTipo: "gestion_compra" | "envio" | "factura" | "solicitud";
+  operacionTipo: "gestion_compra" | "envio" | "factura" | "solicitud" | "paquete";
   operacionId: string;
   payload: Record<string, unknown>;
   idempotencyKey?: string;

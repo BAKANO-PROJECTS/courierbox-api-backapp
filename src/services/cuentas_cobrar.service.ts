@@ -3,6 +3,7 @@ import { env } from "../config/env";
 import { models } from "../models/index";
 import { TIPOS_CUENTA_COBRAR_INICIALES, type AmbitoCuentaCobrar, type ICuentaCobrar } from "../models/cuenta_cobrar.model";
 import { sendResumenCobros, type FilaResumenCobro } from "./email.service";
+import { saldoGestion } from "./gestion_saldo";
 
 export type EstadoCuentaCobrar = "pendiente" | "abonado" | "atrasado" | "pagado";
 export type { AmbitoCuentaCobrar };
@@ -224,7 +225,7 @@ const isoEcuador = (d: Date | string | undefined) => (d ? hoyEcuador(new Date(d)
 export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
   const [facturas, ventas, gestiones] = await Promise.all([
     models.facturas
-      .find({ estado: { $in: ["pendiente", "verificando"] } }, { numeroFactura: 1, facturadoA: 1, totalGeneral: 1, createdAt: 1 })
+      .find({ estado: { $in: ["pendiente", "verificando"] } }, { numeroFactura: 1, facturadoA: 1, totalGeneral: 1, pagado: 1, createdAt: 1 })
       .sort({ createdAt: -1 })
       .limit(500)
       .lean(),
@@ -234,7 +235,7 @@ export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
       .limit(500)
       .lean(),
     models.gestionesCompra
-      .find({ estado: { $in: ["activa", "completado"] }, estadoPago: { $nin: ["confirmado", "reembolsado"] } }, { contactoId: 1, asesorId: 1, valorTotal: 1, valorPagado: 1, paginaCompra: 1, createdAt: 1 })
+      .find({ estado: { $in: ["activa", "completado"] }, estadoPago: { $nin: ["confirmado", "reembolsado"] } }, { contactoId: 1, asesorId: 1, valorTotal: 1, valorReserva: 1, valorPagado: 1, paginaCompra: 1, createdAt: 1 })
       .populate("contactoId", "nombre")
       .populate("asesorId", "name")
       .sort({ createdAt: -1 })
@@ -249,7 +250,7 @@ export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
       cliente: f.facturadoA?.razonSocial || "Sin nombre",
       tipo: "courier",
       referencia: f.numeroFactura ? `Factura ${f.numeroFactura}` : "Factura",
-      saldo: redondear(f.totalGeneral || 0),
+      saldo: redondear((f.totalGeneral || 0) - (f.pagado || 0)),
       total: redondear(f.totalGeneral || 0),
       fecha: isoEcuador(f.createdAt),
       asesor: "",
@@ -272,7 +273,7 @@ export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
         cliente: g.contactoId?.nombre || "Sin nombre",
         tipo: "gdc",
         referencia: g.paginaCompra ? `Gestión · ${String(g.paginaCompra).slice(0, 60)}` : "Gestión de compra",
-        saldo: redondear(Math.max(0, (g.valorTotal || 0) - (g.valorPagado || 0))),
+        saldo: saldoGestion(g),
         total: redondear(g.valorTotal || 0),
         fecha: isoEcuador(g.createdAt),
         asesor: g.asesorId?.name || "",

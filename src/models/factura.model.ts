@@ -43,6 +43,10 @@ export interface IFactura extends Document {
   referenciaPago: string;
   comprobanteUrl: string;
   pagadaEn: Date;
+  /** Suma de los pagos verificados (PagoFactura). Facturas sin pagos lo dejan en 0. */
+  pagado: number;
+  /** Suma de los pagos aún por verificar; no se puede pagar dos veces el mismo saldo. */
+  porVerificar: number;
   /** Anulación interna: libera las cajas para volver a facturarlas. En el SRI se anula aparte. */
   anuladaMotivo: string;
   anuladaPor: mongoose.Types.ObjectId | null;
@@ -88,6 +92,8 @@ const facturaSchema = new Schema<IFactura>(
     referenciaPago: { type: String, default: "" },
     comprobanteUrl: { type: String, default: "" },
     pagadaEn: { type: Date, default: null },
+    pagado: { type: Number, default: 0 },
+    porVerificar: { type: Number, default: 0 },
     anuladaMotivo: { type: String, default: "" },
     anuladaPor: { type: Schema.Types.ObjectId, ref: "User", default: null },
     anuladaEn: { type: Date, default: null },

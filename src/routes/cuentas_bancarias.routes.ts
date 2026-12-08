@@ -9,7 +9,8 @@ import {
 
 export const cuentasBancariasRouter = Router();
 
-const canRead = requireRole(["admin", "asesor", "gerencia", "superadmin"]);
+// bodega la necesita para registrar en qué cuenta entró un pago desde el counter.
+const canRead = requireRole(["admin", "asesor", "gerencia", "superadmin", "bodega"]);
 const adminOnly = requireRole(["admin", "gerencia", "superadmin"]);
 
 cuentasBancariasRouter.use(requireAuth);

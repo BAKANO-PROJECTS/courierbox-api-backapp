@@ -6,6 +6,9 @@ import { getCurrentAuthUser } from "../middleware/auth.middleware.js";
 import { createAndSendNotification } from "./notification.service.js";
 import { postFinancialMovement } from "./financial-movement.service.js";
 import { calculateFee } from "./fee.service.js";
+import { saldoGestion, SALDO_GESTION_EXPR, COBRADO_GESTION_EXPR } from "./gestion_saldo.js";
+
+export { saldoGestion };
 
 export type GestionCompraEstado = "borrador" | "activa" | "completado" | "cancelado";
 export type GestionCompraStage = "solicitada" | "revisando" | "comprada" | "en_transito" | "entregada";
@@ -17,6 +20,8 @@ export interface GestionCompraFotoInput {
 }
 
 const ADMIN_ROLES = ["admin", "superadmin", "gerencia"];
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 const ALL_RECORDS_ROLES = [...ADMIN_ROLES, "bodega"];
 
 export interface CreateGestionCompraInput {
@@ -415,7 +420,7 @@ export async function registrarAbono(
 
   const valorTotal = Number(gestion.valorTotal || 0);
   const pagadoPrevio = Number(gestion.valorPagado || 0);
-  const saldo = Math.round((valorTotal - pagadoPrevio) * 100) / 100;
+  const saldo = saldoGestion(gestion);
   if (saldo <= 0) {
     throw new Error("Esta gestión ya está pagada por completo");
   }
@@ -423,8 +428,9 @@ export async function registrarAbono(
     throw new Error(`El abono supera el saldo pendiente de $${saldo.toFixed(2)}`);
   }
 
-  const pagadoTotal = Math.round((pagadoPrevio + monto) * 100) / 100;
-  const saldado = pagadoTotal >= valorTotal;
+  const pagadoTotal = round2(pagadoPrevio + monto);
+  const saldoFinal = round2(saldo - monto);
+  const saldado = saldoFinal <= 0;
   const fecha = input.fecha ? new Date(input.fecha) : new Date();
   const abonoId = new Types.ObjectId();
 
@@ -463,7 +469,7 @@ export async function registrarAbono(
             action: saldado ? "pago_completado" : "abono_registrado",
             userId,
             userName,
-            notes: `Abono de $${monto.toFixed(2)}. Saldo pendiente: $${(valorTotal - pagadoTotal).toFixed(2)}`,
+            notes: `Abono de $${monto.toFixed(2)}. Saldo pendiente: $${saldoFinal.toFixed(2)}`,
           },
         },
       },
@@ -496,7 +502,7 @@ export async function registrarAbono(
     clienteId,
     asesorId: asesorRef,
     creadoPor: userId,
-    metadata: { abonoId: String(abonoId), saldoPendiente: Math.round((valorTotal - pagadoTotal) * 100) / 100 },
+    metadata: { abonoId: String(abonoId), saldoPendiente: saldoFinal },
   });
 
   if (saldado) {
@@ -544,9 +550,9 @@ export async function registrarAbono(
  * one code path decides what a payment does to a gestión.
  */
 export async function confirmarPago(id: string, monto: number, userId: string, userName: string) {
-  const gestion = await models.gestionesCompra.findById(id).select("valorTotal valorPagado").lean();
+  const gestion = await models.gestionesCompra.findById(id).select("valorTotal valorReserva valorPagado").lean();
   if (!gestion) return null;
-  const saldo = Math.round((Number(gestion.valorTotal || 0) - Number(gestion.valorPagado || 0)) * 100) / 100;
+  const saldo = saldoGestion(gestion);
   const importe = Number.isFinite(monto) && monto > 0 ? monto : saldo;
   return registrarAbono(id, { monto: importe }, userId, userName);
 }
@@ -642,14 +648,9 @@ export async function getEstadisticasMensuales(
           sumaValorTotal: { $sum: "$valorTotal" },
           sumaComision: { $sum: "$valorComision" },
           sumaCostoVenta: { $sum: "$costoVenta" },
-          sumaValorPagado: { $sum: "$valorPagado" },
-          // What is still owed on purchase management — the figure that had no
-          // home while a gestión could only be unpaid or paid in full.
-          sumaSaldoPendiente: {
-            $sum: {
-              $max: [0, { $subtract: ["$valorTotal", { $ifNull: ["$valorPagado", 0] }] }],
-            },
-          },
+          sumaValorPagado: { $sum: COBRADO_GESTION_EXPR },
+          // What is still owed on purchase management, reserva already discounted.
+          sumaSaldoPendiente: { $sum: SALDO_GESTION_EXPR },
           sumaMargenNeto: {
             $sum: {
               $subtract: [
@@ -671,7 +672,7 @@ export async function getEstadisticasMensuales(
     ]),
     models.gestionesCompra.aggregate([
       { $match: { pagoConfirmadoEn: { $gte: start, $lt: end }, estadoPago: "confirmado", ...asesorMatch } },
-      { $group: { _id: null, ventasConfirmadas: { $sum: "$valorPagado" }, comisionGanada: { $sum: "$valorComision" } } },
+      { $group: { _id: null, ventasConfirmadas: { $sum: "$valorTotal" }, comisionGanada: { $sum: "$valorComision" } } },
     ]),
   ]);
 
