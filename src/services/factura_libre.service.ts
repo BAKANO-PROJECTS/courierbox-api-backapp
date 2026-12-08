@@ -118,6 +118,8 @@ export interface EntradaLibre {
   fechaVencimiento?: unknown;
   perfilId?: string;
   consumidorFinal?: boolean;
+  /** false = no avisar al cliente al emitir ("enviar email" desmarcado en TP). */
+  notificar?: boolean;
 }
 
 async function prepararLibre(e: EntradaLibre) {
@@ -237,7 +239,7 @@ export async function facturarLibre(e: EntradaLibre) {
     await models.paquetes.updateMany({ _id: { $in: p.paquetes.map((x) => x._id) } }, { $set: { estado: "facturado", facturaId: factura._id } });
   }
 
-  if (datos.email || datos.telefono) {
+  if (e.notificar !== false && (datos.email || datos.telefono)) {
     createAndSendNotification({
       evento: "factura_emitida",
       destinatario: datos.email,

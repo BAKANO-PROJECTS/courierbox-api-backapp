@@ -11,6 +11,7 @@ const entrada = (b: any): EntradaLibre => ({
   fechaVencimiento: b?.fechaVencimiento,
   perfilId: b?.perfilId ? String(b.perfilId) : undefined,
   consumidorFinal: Boolean(b?.consumidorFinal),
+  notificar: b?.notificar !== false,
 });
 
 /** Totales del servidor y validación del cliente antes de emitir la factura libre. */
