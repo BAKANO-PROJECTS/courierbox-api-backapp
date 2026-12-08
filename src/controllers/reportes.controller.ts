@@ -100,7 +100,7 @@ export async function getReporteEjecutivo(req: Request, res: Response, next: Nex
 async function buildEmbudo(desde: Date, hasta: Date) {
   const [creadas, pagadas, entregadas] = await Promise.all([
     models.gestionesCompra.aggregate([{ $match: { createdAt: { $gte: desde, $lt: hasta }, estado: { $ne: "cancelado" } } }, { $group: { _id: null, cantidad: { $sum: 1 }, valor: { $sum: "$valorTotal" } } }]),
-    models.gestionesCompra.aggregate([{ $match: { pagoConfirmadoEn: { $gte: desde, $lt: hasta }, estadoPago: "confirmado" } }, { $group: { _id: null, cantidad: { $sum: 1 }, valor: { $sum: "$valorPagado" } } }]),
+    models.gestionesCompra.aggregate([{ $match: { pagoConfirmadoEn: { $gte: desde, $lt: hasta }, estadoPago: "confirmado" } }, { $group: { _id: null, cantidad: { $sum: 1 }, valor: { $sum: "$valorTotal" } } }]),
     models.enviosDomicilio.aggregate([{ $match: { entregadoEn: { $gte: desde, $lt: hasta }, estado: "entregado" } }, { $group: { _id: null, cantidad: { $sum: 1 }, valor: { $sum: "$valorCobrado" } } }]),
   ]);
   return {
@@ -138,7 +138,7 @@ export async function getComisiones(req: Request, res: Response, next: NextFunct
     const { desde, hasta } = period(req);
     const comisiones = await models.gestionesCompra.aggregate([
       { $match: { estadoPago: "confirmado", pagoConfirmadoEn: { $gte: desde, $lt: hasta } } },
-      { $group: { _id: "$asesorId", gestiones: { $sum: 1 }, ventas: { $sum: "$valorPagado" }, comision: { $sum: "$valorComision" }, costoVenta: { $sum: "$costoVenta" } } },
+      { $group: { _id: "$asesorId", gestiones: { $sum: 1 }, ventas: { $sum: "$valorTotal" }, comision: { $sum: "$valorComision" }, costoVenta: { $sum: "$costoVenta" } } },
       { $addFields: { margenNeto: { $subtract: [{ $subtract: ["$ventas", "$comision"] }, "$costoVenta"] } } },
       { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "asesor" } },
       { $unwind: { path: "$asesor", preserveNullAndEmptyArrays: true } },

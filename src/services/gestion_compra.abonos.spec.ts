@@ -231,3 +231,39 @@ describe("confirmarPago", () => {
     expect(mocks.findOneAndUpdate.mock.calls[0][1].$set.valorPagado).toBe(500);
   });
 });
+
+describe("la reserva cuenta como pagada", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.postFinancialMovement.mockResolvedValue({});
+    mocks.createAndSendNotification.mockResolvedValue(undefined);
+  });
+
+  it("saldoGestion descuenta la reserva y los abonos", async () => {
+    const { saldoGestion } = await import("./gestion_saldo");
+    expect(saldoGestion({ valorTotal: 500, valorReserva: 100, valorPagado: 150 })).toBe(250);
+    expect(saldoGestion({ valorTotal: 500, valorReserva: 100, valorPagado: 500 })).toBe(0);
+    expect(saldoGestion({ valorTotal: 500 })).toBe(500);
+  });
+
+  it("no deja abonar más que total − reserva", async () => {
+    mockGestion({ ...BASE, valorReserva: 100 });
+    await expect(registrarAbono("g1", { monto: 450 }, "u1", "Oscar")).rejects.toThrow("400.00");
+  });
+
+  it("salda la gestión cuando abonos + reserva cubren el total", async () => {
+    mockGestion({ ...BASE, valorReserva: 100 });
+    mockUpdateResult({ ...BASE, valorReserva: 100, valorPagado: 400, estadoPago: "confirmado", pagoConfirmadoEn: new Date() });
+    await registrarAbono("g1", { monto: 400 }, "u1", "Oscar");
+    const [, update] = mocks.findOneAndUpdate.mock.calls[0];
+    expect(update.$set.estadoPago).toBe("confirmado");
+  });
+
+  it("Saldar todo cobra solo lo que falta después de la reserva", async () => {
+    mockGestion({ ...BASE, valorReserva: 100 });
+    mockUpdateResult({ ...BASE, valorReserva: 100, valorPagado: 400, estadoPago: "confirmado" });
+    await confirmarPago("g1", 0, "u1", "Oscar");
+    const [, update] = mocks.findOneAndUpdate.mock.calls[0];
+    expect(update.$set.valorPagado).toBe(400);
+  });
+});
