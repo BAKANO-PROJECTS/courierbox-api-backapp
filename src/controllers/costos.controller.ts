@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { models } from "../models/index";
 import { postFinancialMovement, reverseFinancialMovements } from "../services/financial-movement.service";
 import { deleteCloudinaryAsset, extractCloudinaryAssetRef, uploadGastoFactura } from "../services/upload.service";
-import { canonicalProveedorNombre, normalizeProveedorNombre } from "../services/proveedor-normalize";
+import { canonicalProveedorNombre, resolveProveedor } from "../services/proveedor-normalize";
 import { endOfCalendarDate, toCalendarDate, todayAsCalendarDate } from "../utils/calendar-date";
 
 function getUser(req: Request) {
@@ -38,29 +38,6 @@ const gastoPagadoExpression = { $ifNull: ["$valorPagado", 0] };
 const gastoPendienteExpression = {
   $max: [{ $subtract: [gastoTotalExpression, gastoPagadoExpression] }, 0],
 };
-
-async function resolveProveedor(proveedor?: string) {
-  const input = canonicalProveedorNombre(proveedor || "");
-  if (!input) return null;
-
-  const normalized = normalizeProveedorNombre(input);
-  const existing = await models.proveedores.findOne({ nombreNormalizado: normalized }).lean();
-  if (existing) return existing;
-
-  const created = await models.proveedores.create({
-    nombre: input,
-    nombreNormalizado: normalized,
-    tipo: "",
-    pais: "",
-    ciudad: "",
-    contacto: "",
-    telefono: "",
-    email: "",
-    notas: "",
-  });
-
-  return created.toObject();
-}
 
 /**
  * Cost Centre splits the ledger three ways: general expenses, shipping expenses,

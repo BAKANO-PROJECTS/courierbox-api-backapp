@@ -10,7 +10,7 @@ export interface EmailDeliveryResult {
   error?: string;
 }
 
-function escapeEmailHtml(value: unknown): string {
+export function escapeEmailHtml(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;",
   })[character] || character);
@@ -50,12 +50,12 @@ export async function sendGestionLifecycleEmail(params: {
   }
 }
 
-function emailError(error: unknown): string {
+export function emailError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error || "Error desconocido al enviar correo");
 }
 
-function getClient(): Resend | null {
+export function getClient(): Resend | null {
   if (!env.RESEND_API_KEY) {
     console.warn("[email] RESEND_API_KEY not configured — skipping email");
     return null;

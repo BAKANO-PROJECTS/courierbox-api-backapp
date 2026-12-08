@@ -1,6 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
 import { crearClienteRapido, crearWarehouse, detalleWarehouse, editarWarehouse, listarAgentes } from "../services/warehouse.service";
+import { borrarPlantilla, crearPlantilla, editarPlantilla, listarGastos, listarPlantillas } from "../services/warehouse_extras.service";
 import { uploadWarehouseImagen } from "../services/upload.service";
+
+const userId = (req: Request) => String(req.user?.userId ?? "");
 
 /** Los errores con `status` (validación, 404, 409) van tal cual; el resto al manejador global. */
 function responder(fn: (req: Request) => Promise<unknown>, status = 200) {
@@ -14,9 +17,19 @@ function responder(fn: (req: Request) => Promise<unknown>, status = 200) {
   };
 }
 
-export const postWarehouse = responder(async (req) => ({ paquete: await crearWarehouse(req.body) }), 201);
+export const postWarehouse = responder((req) => crearWarehouse(req.body, userId(req)), 201);
 
-export const patchWarehouse = responder(async (req) => ({ paquete: await editarWarehouse(String(req.params.id), req.body) }));
+export const patchWarehouse = responder((req) => editarWarehouse(String(req.params.id), req.body, userId(req)));
+
+export const getGastosWarehouse = responder(async (req) => ({ gastos: await listarGastos(String(req.params.id)) }));
+
+export const getPlantillas = responder(async () => ({ plantillas: await listarPlantillas() }));
+export const postPlantilla = responder(async (req) => ({ plantilla: await crearPlantilla(req.body) }), 201);
+export const patchPlantilla = responder(async (req) => ({ plantilla: await editarPlantilla(String(req.params.id), req.body) }));
+export const deletePlantilla = responder(async (req) => {
+  await borrarPlantilla(String(req.params.id));
+  return { ok: true };
+});
 
 export const getWarehouse = responder(async (req) => {
   const paquete = await detalleWarehouse(String(req.params.id));

@@ -66,6 +66,8 @@ gastoSchema.index({ fecha: -1 });
 gastoSchema.index({ categoria: 1 });
 gastoSchema.index({ proveedor: 1, fecha: -1 });
 gastoSchema.index({ proveedorId: 1, fecha: -1 });
+// Los gastos de un warehouse se leen en su detalle.
+gastoSchema.index({ paqueteId: 1 }, { sparse: true });
 gastoSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export const Gasto = mongoose.model<IGasto>("Gasto", gastoSchema);
