@@ -15,6 +15,8 @@ import {
   postClienteRapido,
   postImagenWarehouse,
   postWarehouse,
+  postAnularWarehouse,
+  postReactivarWarehouse,
 } from "../controllers/warehouse.controller";
 
 export const paquetesRouter = Router();
@@ -40,5 +42,8 @@ paquetesRouter.post("/warehouse", postWarehouse);
 paquetesRouter.get("/warehouse/:id", getWarehouse);
 paquetesRouter.patch("/warehouse/:id", patchWarehouse);
 paquetesRouter.get("/warehouse/:id/gastos", getGastosWarehouse);
+// Anular saca la caja de facturación y del counter; bodega no anula, sólo administración.
+paquetesRouter.post("/warehouse/:id/anular", requireRole(["admin", "gerencia", "superadmin"]), postAnularWarehouse);
+paquetesRouter.post("/warehouse/:id/reactivar", requireRole(["admin", "gerencia", "superadmin"]), postReactivarWarehouse);
 
 paquetesRouter.get("/:id", getPaquete);
