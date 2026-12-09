@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { crearClienteRapido, crearWarehouse, detalleWarehouse, editarWarehouse, listarAgentes } from "../services/warehouse.service";
 import { borrarPlantilla, crearPlantilla, editarPlantilla, listarGastos, listarPlantillas } from "../services/warehouse_extras.service";
 import { uploadWarehouseImagen } from "../services/upload.service";
+import { anularWarehouse, reactivarWarehouse } from "../services/warehouse_anular.service";
 
 const userId = (req: Request) => String(req.user?.userId ?? "");
 
@@ -47,3 +48,6 @@ export const postImagenWarehouse = responder(async (req) => {
   if (!/^image\/(png|jpeg)$/.test(file.mimetype)) throw Object.assign(new Error("La imagen debe ser JPG o PNG"), { status: 400 });
   return { url: (await uploadWarehouseImagen(file.buffer)).url };
 });
+
+export const postAnularWarehouse = responder((req) => anularWarehouse(String(req.params.id), req.body?.motivo, userId(req)));
+export const postReactivarWarehouse = responder((req) => reactivarWarehouse(String(req.params.id)));
