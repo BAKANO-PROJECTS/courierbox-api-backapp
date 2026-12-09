@@ -9,7 +9,7 @@ import type { EstadoPaquete } from "../models/paquete.model";
  * etiquetas 4×6 de bodega.
  */
 
-const ESTADOS: EstadoPaquete[] = ["importado", "pendiente_validacion", "validado", "facturado", "pagado", "despachado"];
+const ESTADOS: EstadoPaquete[] = ["importado", "pendiente_validacion", "validado", "facturado", "pagado", "despachado", "anulado"];
 
 export interface FiltrosPaquetes {
   q?: string;
@@ -40,7 +40,8 @@ export async function construirFiltro(
 ): Promise<Record<string, unknown>> {
   const filtro: Record<string, unknown> = {};
 
-  if (f.estado && ESTADOS.includes(f.estado as EstadoPaquete)) filtro.estado = f.estado;
+  // Como en TP, los anulados no estorban en la lista: se ven sólo filtrando por «Anulado».
+  filtro.estado = f.estado && ESTADOS.includes(f.estado as EstadoPaquete) ? f.estado : { $ne: "anulado" };
   if (f.agencia?.trim()) {
     const partes = f.agencia.trim().split(/\s+/).map(escapar).join("\\s+");
     filtro.agencia = new RegExp(`^\\s*${partes}\\s*$`, "i");
@@ -101,6 +102,7 @@ export async function listarPaquetes(f: FiltrosPaquetes) {
       .find(filtro)
       .populate("masterClienteId", CAMPOS_CLIENTE)
       .populate("facturaId", CAMPOS_FACTURA)
+      .populate("shipperId", "nombreOficial codigoCasillero")
       .sort({ fechaIngreso: -1, createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
