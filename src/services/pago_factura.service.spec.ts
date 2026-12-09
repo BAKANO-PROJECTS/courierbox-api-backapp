@@ -168,3 +168,23 @@ describe("recalcularFactura", () => {
     expect(factura.save).not.toHaveBeenCalled();
   });
 });
+
+describe("reverso del cobro en Contifico", () => {
+  it("al devolver lo pagado de una factura emitida en Contifico deja la nota pendiente, sin fingir el reverso", async () => {
+    const factura = facturaDoc({ estado: "pagada", pagado: 100, contificoId: "abc", contificoPendiente: "" });
+    m.facturasFindById.mockResolvedValue(factura);
+    m.pagosFind.mockReturnValue(lean([pago("devuelto")]));
+    await recalcularFactura(FACTURA_ID, USER);
+    expect(factura.estado).toBe("pendiente");
+    expect((factura as any).contificoPendiente).toMatch(/\$100\.00.*Contifico.*001-001-9/);
+    expect(m.registrarCobroContifico).not.toHaveBeenCalled();
+  });
+
+  it("sin documento en Contifico no anota nada", async () => {
+    const factura = facturaDoc({ estado: "pagada", pagado: 100, contificoId: "", contificoPendiente: "" });
+    m.facturasFindById.mockResolvedValue(factura);
+    m.pagosFind.mockReturnValue(lean([pago("anulado")]));
+    await recalcularFactura(FACTURA_ID, USER);
+    expect((factura as any).contificoPendiente).toBe("");
+  });
+});

@@ -6,6 +6,7 @@ import { nombreOficialDesde } from "./ingreso_carga.service";
 import { createAndSendNotification } from "./notification.service";
 import { uploadFirmaDataUrl } from "./upload.service";
 import { siguienteWr } from "./warehouse_numero.service";
+import { registrarGastos } from "./warehouse_extras.service";
 import { camposDePiezas, clienteRapidoSchema, validar, warehouseEdicionSchema, warehouseSchema, type WarehouseInput } from "./warehouse.calculos";
 import { todayAsCalendarDate } from "../utils/calendar-date";
 import { logger } from "../utils/logger";
@@ -68,7 +69,23 @@ export async function detalleWarehouse(id: string) {
   return models.paquetes.findById(id).populate(POPULATE).lean();
 }
 
-export async function crearWarehouse(raw: unknown) {
+/**
+ * Los gastos se guardan después de la caja (necesitan su id). Si fallan, la caja
+ * ya existe: se avisa en `gastosError` en vez de responder error, para que no la
+ * vuelvan a crear repetida.
+ */
+async function conGastos(paquete: { _id: mongoose.Types.ObjectId; wr: string }, gastos: WarehouseInput["gastos"] | undefined, userId: string) {
+  if (!gastos?.length) return "";
+  try {
+    await registrarGastos(paquete, gastos, userId);
+    return "";
+  } catch (err: any) {
+    logger.error(`[warehouse] gastos ${paquete.wr}: ${err?.message ?? err}`);
+    return `El warehouse se guardó, pero sus gastos no: ${err?.message ?? "error desconocido"}`;
+  }
+}
+
+export async function crearWarehouse(raw: unknown, userId: string) {
   const d = validar(warehouseSchema, raw);
   const campos = await armarCampos(d);
   const wr = await siguienteWr();
@@ -81,19 +98,21 @@ export async function crearWarehouse(raw: unknown) {
   });
   // No frena el guardado: el correo queda en Notificaciones para reintentar.
   void notificar(creado, d).catch((err) => logger.error(`[warehouse] aviso ${wr}: ${err?.message ?? err}`));
-  return detalleWarehouse(String(creado._id));
+  const gastosError = await conGastos(creado, d.gastos, userId);
+  return { paquete: await detalleWarehouse(String(creado._id)), gastosError };
 }
 
-export async function editarWarehouse(id: string, raw: unknown) {
+export async function editarWarehouse(id: string, raw: unknown, userId: string) {
   if (!mongoose.isValidObjectId(id)) throw error(404, "Warehouse no encontrado");
   const d = validar(warehouseEdicionSchema, raw);
-  const actual = await models.paquetes.findById(id).select("facturaId").lean();
+  const actual = await models.paquetes.findById(id).select("facturaId wr").lean();
   if (!actual) throw error(404, "Warehouse no encontrado");
   // Facturado: cambiar piezas o dueño descuadra la factura emitida.
   if (actual.facturaId && (d.piezas || d.destinatarioId)) throw error(409, "Ya está facturado: no se pueden cambiar las piezas ni el destinatario");
   const set = await armarCampos(d);
   if (Object.keys(set).length) await models.paquetes.updateOne({ _id: id }, { $set: set });
-  return detalleWarehouse(id);
+  const gastosError = await conGastos(actual, d.gastos, userId);
+  return { paquete: await detalleWarehouse(id), gastosError };
 }
 
 async function notificar(p: { _id: unknown; wr: string; pesoLb: number; imagenUrl?: string; piezas?: { cantidad: number }[] }, d: WarehouseInput) {

@@ -189,6 +189,30 @@ describe("contifico — emitirFactura", () => {
     expect(mocks.put).toHaveBeenCalledWith("/documento/nuevo123/sri/", undefined, expect.anything());
   });
 
+  it("factura libre: líneas de servicio con producto del catálogo, IVA por línea y descuento en porcentaje", async () => {
+    const r = await emitirFactura({
+      ...input,
+      lineas: [
+        { codigoProducto: "CATB01", cantidad: 2, precio: 5, porcentajeIva: 15, porcentajeDescuento: 10 },
+        { codigoProducto: "CATB01", cantidad: 1, precio: 12.5, porcentajeIva: 0, porcentajeDescuento: 10 },
+      ],
+      descripcion: "2 × Embalaje ($5.00)\n1 × Trámite ($12.50) sin IVA",
+    });
+
+    expect(r.exito).toBe(true);
+    const body = mocks.post.mock.calls[0][1];
+    expect(body.detalles).toEqual([
+      { producto_id: "ZxgepMDg5iYgDa1p", cantidad: 2, precio: 5, porcentaje_iva: 15, porcentaje_descuento: 10, base_cero: 0, base_gravable: 9, base_no_gravable: 0 },
+      { producto_id: "ZxgepMDg5iYgDa1p", cantidad: 1, precio: 12.5, porcentaje_iva: 0, porcentaje_descuento: 10, base_cero: 11.25, base_gravable: 0, base_no_gravable: 0 },
+    ]);
+    expect(body).toMatchObject({ subtotal_12: 9, subtotal_0: 11.25, iva: 1.35, total: 21.6, descripcion: expect.stringContaining("Embalaje") });
+  });
+
+  it("sin descuento las líneas de cajas salen con porcentaje_descuento 0, como siempre", async () => {
+    await emitirFactura(input);
+    expect(mocks.post.mock.calls[0][1].detalles.map((d: any) => d.porcentaje_descuento)).toEqual([0, 0]);
+  });
+
   it("si el número ya existe (alguien facturó a mano entre medio), reintenta con el siguiente", async () => {
     mocks.post
       .mockRejectedValueOnce({ response: { status: 400, data: { mensaje: "El documento 001-001-000000889 ya existe" } } })

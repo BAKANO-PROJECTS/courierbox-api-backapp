@@ -114,7 +114,16 @@ export async function recalcularFactura(facturaId: string, userId: string | null
   factura.porVerificar = r.porVerificar;
   factura.estado = r.estado;
   if (r.estado === "pagada" && antes !== "pagada") factura.pagadaEn = new Date();
-  if (r.estado !== "pagada" && antes === "pagada") factura.pagadaEn = null as unknown as Date;
+  if (r.estado !== "pagada" && antes === "pagada") {
+    factura.pagadaEn = null as unknown as Date;
+    // Al pagarse se registró el cobro en Contifico, y su API documenta crear y listar cobros pero no anularlos:
+    // queda anotado para hacerlo a mano en Contifico, en vez de fingir que se reversó.
+    if (factura.contificoId) {
+      factura.contificoPendiente =
+        `El cobro de $${redondear(factura.totalGeneral).toFixed(2)} registrado en Contifico al pagarse no se reversa por API. ` +
+        `Anúlalo a mano en Contifico (factura ${factura.numeroFactura}) y marca esto como resuelto.`;
+    }
+  }
   await factura.save();
 
   if (r.estado === "pagada" && antes !== "pagada") {

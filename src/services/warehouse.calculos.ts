@@ -33,6 +33,23 @@ export const piezaSchema = z.object({
   cantidad: z.coerce.number().int("Las piezas deben ser un número entero").min(1, "Cada línea lleva al menos 1 pieza").max(999).default(1),
 });
 
+/** Medidas y peso de un "paquete predeterminado" (plantilla de TP). */
+export const plantillaSchema = z.object({
+  nombre: z.string({ required_error: "Ponle un nombre a la plantilla" }).trim().min(1, "Ponle un nombre a la plantilla").max(60),
+  largo: medida("El largo"),
+  ancho: medida("El ancho"),
+  alto: medida("El alto"),
+  pesoLb: medida("El peso"),
+});
+
+/** "Agregar gastos" de TP: va al Centro de costos con el paquete enlazado. */
+export const gastoWarehouseSchema = z.object({
+  proveedor: z.string({ required_error: "Indica el proveedor del gasto" }).trim().min(1, "Indica el proveedor del gasto").max(120),
+  categoria: z.string({ required_error: "Elige la categoría del gasto" }).trim().min(1, "Elige la categoría del gasto").max(60),
+  descripcion: z.string({ required_error: "Describe el gasto" }).trim().min(1, "Describe el gasto").max(300),
+  monto: z.coerce.number({ invalid_type_error: "El monto debe ser un número" }).positive("El monto del gasto debe ser mayor que 0").max(1_000_000),
+});
+
 export const warehouseSchema = z.object({
   shipperId: objectId("Elige el shipper"),
   destinatarioId: objectId("Elige el destinatario"),
@@ -48,6 +65,7 @@ export const warehouseSchema = z.object({
   notificarShipper: z.boolean().default(false),
   notificarDestinatario: z.boolean().default(false),
   piezas: z.array(piezaSchema, { required_error: "Agrega al menos una pieza" }).min(1, "Agrega al menos una pieza").max(100, "Máximo 100 líneas por warehouse"),
+  gastos: z.array(gastoWarehouseSchema).max(20, "Máximo 20 gastos a la vez").default([]),
 });
 
 export const warehouseEdicionSchema = warehouseSchema.partial();
@@ -63,13 +81,15 @@ export const clienteRapidoSchema = z.object({
 
 export type WarehouseInput = z.infer<typeof warehouseSchema>;
 export type PiezaInput = z.infer<typeof piezaSchema>;
+export type GastoWarehouseInput = z.infer<typeof gastoWarehouseSchema>;
 
 /** Valida en el borde y convierte el primer error en un 400 legible. */
 export function validar<T extends z.ZodTypeAny>(schema: T, raw: unknown): z.infer<T> {
   const r = schema.safeParse(raw);
   if (r.success) return r.data;
   const issue = r.error.issues[0];
-  const donde = issue.path[0] === "piezas" && typeof issue.path[1] === "number" ? `Pieza ${issue.path[1] + 1}: ` : "";
+  const lista = { piezas: "Pieza", gastos: "Gasto" }[String(issue.path[0])];
+  const donde = lista && typeof issue.path[1] === "number" ? `${lista} ${issue.path[1] + 1}: ` : "";
   throw Object.assign(new Error(`${donde}${issue.message}`), { status: 400 });
 }
 

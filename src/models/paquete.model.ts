@@ -6,7 +6,9 @@ export type EstadoPaquete =
   | "validado"
   | "facturado"
   | "pagado"
-  | "despachado";
+  | "despachado"
+  /** Anulado como en TP: sale de facturación y del counter, se puede reactivar. */
+  | "anulado";
 
 export const INSTRUCCIONES = ["ninguna", "aereo", "maritimo", "terrestre"] as const;
 export const TIPOS_WAREHOUSE = ["ninguno", "refrigerado", "express"] as const;
@@ -64,6 +66,7 @@ export interface IPaquete extends Document {
   firmaNombre?: string;
   firmaUrl?: string;
   piezas?: IPieza[];
+  anulacion?: { fecha: Date; usuarioId: mongoose.Types.ObjectId | null; motivo: string; estadoPrevio: EstadoPaquete } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -92,7 +95,7 @@ const paqueteSchema = new Schema<IPaquete>(
     masterClienteId: { type: Schema.Types.ObjectId, ref: "MasterCliente", default: null },
     estado: {
       type: String,
-      enum: ["importado", "pendiente_validacion", "validado", "facturado", "pagado", "despachado"],
+      enum: ["importado", "pendiente_validacion", "validado", "facturado", "pagado", "despachado", "anulado"],
       default: "importado",
     },
     facturaId: { type: Schema.Types.ObjectId, ref: "Factura", default: null },
@@ -123,6 +126,18 @@ const paqueteSchema = new Schema<IPaquete>(
           { _id: false }
         ),
       ],
+      default: undefined,
+    },
+    anulacion: {
+      type: new Schema(
+        {
+          fecha: { type: Date, required: true },
+          usuarioId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          motivo: { type: String, default: "" },
+          estadoPrevio: { type: String, required: true },
+        },
+        { _id: false }
+      ),
       default: undefined,
     },
   },

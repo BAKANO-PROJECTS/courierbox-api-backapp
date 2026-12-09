@@ -289,7 +289,7 @@ function perfilPrincipalDe(c: any): PerfilFacturacion {
   };
 }
 
-function perfilesDe(c: any): PerfilFacturacion[] {
+export function perfilesDe(c: any): PerfilFacturacion[] {
   const extras = (Array.isArray(c?.perfilesFacturacion) ? c.perfilesFacturacion : []).map((p: any) => ({
     id: String(p._id),
     etiqueta: String(p.etiqueta ?? ""),
@@ -304,7 +304,7 @@ function perfilesDe(c: any): PerfilFacturacion[] {
 }
 
 /** Los datos con los que sale la factura, según el perfil elegido (principal si no se indica). */
-function datosSegunPerfil(c: any, perfilId?: string): { datos: ClienteFacturable; perfil: PerfilFacturacion } | null {
+export function datosSegunPerfil(c: any, perfilId?: string): { datos: ClienteFacturable; perfil: PerfilFacturacion } | null {
   const perfiles = perfilesDe(c);
   const perfil = perfiles.find((p) => p.id === (perfilId || PERFIL_PRINCIPAL));
   if (!perfil) return null;
@@ -508,7 +508,7 @@ export async function listarFacturables(q: string) {
   return { paquetes: (await tarifasDePaquetes(paquetes)).conTarifa, tarifas };
 }
 
-async function cargarSeleccion(paqueteIds: string[]) {
+export async function cargarSeleccion(paqueteIds: string[]) {
   const paquetes = await models.paquetes.find({ _id: { $in: paqueteIds } }).lean();
   if (!paquetes.length) return { error: "No se encontraron paquetes" as const };
 
@@ -560,7 +560,7 @@ export interface FacturaEmitida {
   clienteNombre: string;
 }
 
-function resumenFactura(f: any, clienteNombre: string): FacturaEmitida {
+export function resumenFactura(f: any, clienteNombre: string): FacturaEmitida {
   return {
     facturaId: String(f._id),
     numeroFactura: f.numeroFactura,
@@ -572,6 +572,37 @@ function resumenFactura(f: any, clienteNombre: string): FacturaEmitida {
     totalGeneral: f.totalGeneral,
     clienteNombre,
   };
+}
+
+/**
+ * A quién sale la factura (perfil elegido) y si el SRI la aceptaría: sin
+ * identificación sólo cabe consumidor final, y hasta el tope.
+ */
+export function prepararReceptor(
+  cliente: any,
+  totalGeneral: number,
+  opciones: { consumidorFinal?: boolean; perfilId?: string }
+):
+  | { exito: true; resuelto: { datos: ClienteFacturable; perfil: PerfilFacturacion }; datos: ClienteFacturable; usaConsumidorFinal: boolean }
+  | { exito: false; error: string; faltantes?: DatoFaltante[]; consumidorFinalPosible?: boolean } {
+  const resuelto = datosSegunPerfil(cliente, opciones.perfilId);
+  if (!resuelto) return { exito: false, error: "Ese perfil de facturación ya no existe. Elige otro." };
+  const datos = resuelto.datos;
+  const validacion = validarClienteParaFactura(datos, totalGeneral);
+  const usaConsumidorFinal = Boolean(opciones.consumidorFinal) && !soloDigitos(datos.cedulaRuc);
+  if (usaConsumidorFinal && !validacion.consumidorFinalPosible) {
+    return { exito: false, error: `El SRI no admite consumidor final por más de $${TOPE_CONSUMIDOR_FINAL}. Completa la cédula o RUC.` };
+  }
+  const requeridos = validacion.faltantes.filter((f) => f.requerido && !(usaConsumidorFinal && f.campo === "cedulaRuc"));
+  if (requeridos.length) {
+    return {
+      exito: false,
+      error: "Faltan datos del cliente para facturar.",
+      faltantes: validacion.faltantes,
+      consumidorFinalPosible: validacion.consumidorFinalPosible,
+    };
+  }
+  return { exito: true, resuelto, datos, usaConsumidorFinal };
 }
 
 /**
@@ -594,23 +625,9 @@ export async function facturarPaquetes(
     return { exito: false, error: "Alguno de esos paquetes ya tiene factura. Actualiza la búsqueda." };
   }
 
-  const resuelto = datosSegunPerfil(cliente, opciones.perfilId);
-  if (!resuelto) return { exito: false, error: "Ese perfil de facturación ya no existe. Elige otro." };
-  const datos = resuelto.datos;
-  const validacion = validarClienteParaFactura(datos, totales.totalGeneral);
-  const usaConsumidorFinal = Boolean(opciones.consumidorFinal) && !soloDigitos(datos.cedulaRuc);
-  if (usaConsumidorFinal && !validacion.consumidorFinalPosible) {
-    return { exito: false, error: `El SRI no admite consumidor final por más de $${TOPE_CONSUMIDOR_FINAL}. Completa la cédula o RUC.` };
-  }
-  const requeridos = validacion.faltantes.filter((f) => f.requerido && !(usaConsumidorFinal && f.campo === "cedulaRuc"));
-  if (requeridos.length) {
-    return {
-      exito: false,
-      error: "Faltan datos del cliente para facturar.",
-      faltantes: validacion.faltantes,
-      consumidorFinalPosible: validacion.consumidorFinalPosible,
-    };
-  }
+  const receptor = prepararReceptor(cliente, totales.totalGeneral, opciones);
+  if (!receptor.exito) return receptor;
+  const { resuelto, datos, usaConsumidorFinal } = receptor;
 
   const { pesoTotalLb: pesoTotal, totalFlete, totalArancel, totalIva, totalGeneral } = totales;
   const lineas = agruparLineas(items);

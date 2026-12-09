@@ -5,6 +5,7 @@ import { ESTADOS_PAGO, TIPOS_PAGO } from "../models/pago_factura.model";
 import type { EstadoFactura } from "../models/factura.model";
 import { PagoError, cerrarPago, crearPago, verificarPago, verificarVarios } from "../services/pago_factura.service";
 import { saldoDisponible } from "../services/pago_factura.calculo";
+import { sendComprobantePago } from "../services/pago_comprobante.email";
 import { uploadComprobante } from "../services/upload.service";
 import { endOfCalendarDate, toCalendarDate } from "../utils/calendar-date";
 
@@ -49,7 +50,7 @@ export async function listarPagos(req: Request, res: Response, next: NextFunctio
     const [pagos, totales] = await Promise.all([
       models.pagosFactura
         .find(filtro)
-        .populate("clienteId", "nombreOficial codigoCasillero")
+        .populate("clienteId", "nombreOficial codigoCasillero email")
         .populate("cuentaBancariaId", "banco numeroCuenta")
         .populate("agenteId creadoPor verificadoPor devueltoPor anuladoPor", "name")
         .sort({ fecha: -1, createdAt: -1 })
@@ -164,4 +165,39 @@ export function postCerrar(accion: "devolver" | "anular") {
       responderError(err, res, next);
     }
   };
+}
+
+/** Un pago con su cliente completo: para el comprobante impreso y el email. */
+function buscarPago(id: string) {
+  if (!mongoose.isValidObjectId(id)) return null;
+  return models.pagosFactura
+    .findById(id)
+    .populate("clienteId", "nombreOficial codigoCasillero cedulaRuc email telefono direccion")
+    .populate("cuentaBancariaId", "banco numeroCuenta")
+    .populate("agenteId creadoPor verificadoPor", "name")
+    .lean();
+}
+
+export async function getPago(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const pago = await buscarPago(String(req.params.id));
+    if (!pago) return void res.status(404).json({ error: "Pago no encontrado" });
+    res.status(200).json({ pago });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postEmailPago(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const pago = await buscarPago(String(req.params.id));
+    if (!pago) return void res.status(404).json({ error: "Pago no encontrado" });
+    const cliente = pago.clienteId as unknown as { nombreOficial: string; codigoCasillero?: string; email?: string } | null;
+    if (!cliente?.email) return void res.status(400).json({ error: "El cliente no tiene email registrado" });
+    const r = await sendComprobantePago(cliente.email, { ...pago, cliente });
+    if (!r.success) return void res.status(502).json({ error: r.error || "No se pudo enviar el email" });
+    res.status(200).json({ enviadoA: cliente.email });
+  } catch (err) {
+    next(err);
+  }
 }

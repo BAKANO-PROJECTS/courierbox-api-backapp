@@ -44,6 +44,8 @@ export interface LineaFactura {
    * porcentaje_iva», así que lo que no grava va como 0 %.
    */
   porcentajeIva: number;
+  /** 0–100, sobre cantidad × precio. Sin él (o 0) la línea sale igual que siempre. */
+  porcentajeDescuento?: number;
 }
 
 export interface EmisionInput {
@@ -173,7 +175,10 @@ export function armarDetalles(lineas: Array<LineaFactura & { productoId: string 
   let subtotalCero = 0;
   let iva = 0;
   const detalles = lineas.map((l) => {
-    const base = money(l.cantidad * l.precio);
+    const bruto = money(l.cantidad * l.precio);
+    const descuento = Number(l.porcentajeDescuento) || 0;
+    // Como el SRI: la base es el bruto menos el descuento, ambos ya en centavos.
+    const base = descuento > 0 ? money(bruto - money((bruto * descuento) / 100)) : bruto;
     const porcentaje = Number(l.porcentajeIva) || 0;
     const gravado = porcentaje > 0;
     if (gravado) {
@@ -185,7 +190,7 @@ export function armarDetalles(lineas: Array<LineaFactura & { productoId: string 
       cantidad: Number(l.cantidad.toFixed(2)),
       precio: Number(l.precio.toFixed(2)),
       porcentaje_iva: porcentaje,
-      porcentaje_descuento: 0,
+      porcentaje_descuento: descuento,
       base_cero: gravado ? 0 : base,
       base_gravable: gravado ? base : 0,
       base_no_gravable: 0,

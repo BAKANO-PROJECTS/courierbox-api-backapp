@@ -16,6 +16,18 @@ export type EstadoSri =
   | "error"
   | "simulado";
 
+export type TipoLineaLibre = "servicio" | "item" | "seguro";
+export const TIPOS_LINEA_LIBRE: TipoLineaLibre[] = ["servicio", "item", "seguro"];
+
+/** Línea escrita a mano en la factura (además de las cajas), como "Incluir servicio/ítem" en TP. */
+export interface ILineaLibre {
+  tipo: TipoLineaLibre;
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  gravaIva: boolean;
+}
+
 export interface IFactura extends Document {
   numeroFactura: string;
   /** Id del documento en Contifico; vacío si la emisión falló. */
@@ -37,6 +49,18 @@ export interface IFactura extends Document {
   totalArancel: number;
   totalGeneral: number;
   iva: number;
+  /** Factura libre: servicios, ítems y seguro. Las de sólo cajas la dejan vacía. */
+  lineas: ILineaLibre[];
+  /** Antes del descuento; 0 en las facturas de sólo cajas, que no lo guardaban. */
+  subtotal: number;
+  descuentoPorcentaje: number;
+  descuento: number;
+  /** Lo que grava IVA, ya con el descuento. */
+  baseIva: number;
+  /** null = vence el día de emisión (createdAt), como las de antes. */
+  fechaVencimiento: Date | null;
+  /** Algo que Contifico no deja hacer por API y alguien debe resolver a mano (p. ej. reversar un cobro). */
+  contificoPendiente: string;
   pdfUrl: string;
   contificoResponse: object;
   estado: EstadoFactura;
@@ -82,6 +106,25 @@ const facturaSchema = new Schema<IFactura>(
     totalArancel: { type: Number, default: 0 },
     totalGeneral: { type: Number, default: 0 },
     iva: { type: Number, default: 0 },
+    lineas: {
+      type: [
+        {
+          _id: false,
+          tipo: { type: String, enum: TIPOS_LINEA_LIBRE, required: true },
+          descripcion: { type: String, required: true, trim: true },
+          cantidad: { type: Number, required: true, min: 0 },
+          precioUnitario: { type: Number, required: true, min: 0 },
+          gravaIva: { type: Boolean, default: true },
+        },
+      ],
+      default: [],
+    },
+    subtotal: { type: Number, default: 0 },
+    descuentoPorcentaje: { type: Number, default: 0 },
+    descuento: { type: Number, default: 0 },
+    baseIva: { type: Number, default: 0 },
+    fechaVencimiento: { type: Date, default: null },
+    contificoPendiente: { type: String, default: "" },
     pdfUrl: { type: String, default: "" },
     contificoResponse: { type: Schema.Types.Mixed, default: {} },
     estado: {

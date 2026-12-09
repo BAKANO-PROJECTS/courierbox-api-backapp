@@ -8,18 +8,22 @@ import { construirFiltro, normalizarAgencias } from "./paquetes.service";
 const sinClientes = async () => [];
 
 describe("construirFiltro de warehouses", () => {
-  it("sin filtros trae todo", async () => {
-    expect(await construirFiltro({}, sinClientes)).toEqual({});
+  it("sin filtros trae todo menos los anulados", async () => {
+    expect(await construirFiltro({}, sinClientes)).toEqual({ estado: { $ne: "anulado" } });
+  });
+
+  it("los anulados se ven filtrando por ese estado", async () => {
+    expect(await construirFiltro({ estado: "anulado" }, sinClientes)).toEqual({ estado: "anulado" });
   });
 
   it("ignora un estado que no existe", async () => {
-    expect(await construirFiltro({ estado: "borrado" }, sinClientes)).toEqual({});
+    expect(await construirFiltro({ estado: "borrado" }, sinClientes)).toEqual({ estado: { $ne: "anulado" } });
     expect(await construirFiltro({ estado: "validado" }, sinClientes)).toEqual({ estado: "validado" });
   });
 
   it("separa con y sin factura", async () => {
-    expect(await construirFiltro({ facturado: "no" }, sinClientes)).toEqual({ facturaId: null });
-    expect(await construirFiltro({ facturado: "si" }, sinClientes)).toEqual({ facturaId: { $ne: null } });
+    expect(await construirFiltro({ facturado: "no" }, sinClientes)).toMatchObject({ facturaId: null });
+    expect(await construirFiltro({ facturado: "si" }, sinClientes)).toMatchObject({ facturaId: { $ne: null } });
   });
 
   it("la agencia empareja aunque el manifiesto deje espacios o minúsculas", async () => {
