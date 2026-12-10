@@ -21,5 +21,8 @@
       "path": "/api/v1/asistencia/cron/recordatorios",
       "schedule": "0 13 * * *"
     }
+  ],
+  "regions": [
+    "gru1"
   ]
 }
