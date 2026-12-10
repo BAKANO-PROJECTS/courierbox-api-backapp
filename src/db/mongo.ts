@@ -20,7 +20,7 @@ async function conectarConReintentos(uri: string, intentos = 3) {
         serverSelectionTimeoutMS: 5_000,
         // Cada instancia serverless abre su propio pool: pocas conexiones por
         // instancia para no agotar el límite del cluster.
-        maxPoolSize: 5,
+        maxPoolSize: 10,
       });
       console.log(`Connected to MongoDB${i > 1 ? ` (intento ${i})` : ""}`);
       return m;
