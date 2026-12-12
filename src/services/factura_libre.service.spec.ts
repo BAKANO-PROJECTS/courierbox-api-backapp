@@ -62,6 +62,17 @@ const cajas = [
 ];
 
 describe("factura libre — totales", () => {
+  it("cobra 7,55 por 0,30 lb de Categoría B, arancel y gestión sin afectar otras tarifas", () => {
+    const caja = { nombre: "Courier Categoría B", pesoLb: 0.3, fleteLb: 5.99, arancelLb: 2.5 };
+    const r = normalizarLineas([{ tipo: "gestion", descripcion: "Gestión de compra", cantidad: 1, precioUnitario: 5, gravaIva: true }]);
+    if (!r.ok) throw new Error(r.error);
+    const lineas = lineasParaContifico([caja], r.lineas, 15, 0);
+    expect(lineas.map(l => l.codigoProducto)).toEqual(["CATB01", "REEMB", "GCOMP01"]);
+    expect(totalesLibre(lineas)).toMatchObject({ subtotal: 7.55, baseCero: 7.55, iva: 0, total: 7.55 });
+    const mezcla = lineasParaContifico([caja, { ...caja, nombre: "Express" }], [], 15, 0);
+    expect(totalesLibre(mezcla)).toMatchObject({ baseIva: 1.8, iva: 0.27 });
+  });
+
   it("identifica los cuatro conceptos habituales y factura el reembolso por unidad", () => {
     const r = normalizarLineas([
       { tipo: "courier", descripcion: "Courier Services", cantidad: 25, precioUnitario: 5 },
