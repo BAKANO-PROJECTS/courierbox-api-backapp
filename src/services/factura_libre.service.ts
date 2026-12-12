@@ -36,16 +36,21 @@ const money = (n: number) => Number(n.toFixed(2));
  * el mismo porcentaje de descuento.
  */
 export function lineasParaContifico(
-  items: ItemTarifado[],
+  items: (ItemTarifado & { nombre?: string })[],
   libres: ILineaLibre[],
   ivaPorcentaje: number,
   descuentoPorcentaje: number
 ): LineaFactura[] {
-  const { flete, arancel } = items.length ? agruparLineas(items) : { flete: [], arancel: [] };
+  // Separar antes de agrupar: hay tarifas con el mismo precio y distinto IVA.
+  const categoriaB = (i: { nombre?: string }) => i.nombre === "Courier Categoría B";
+  const { flete } = agruparLineas(items.filter(i => !categoriaB(i)));
+  const { flete: fleteB } = agruparLineas(items.filter(categoriaB));
+  const { arancel } = agruparLineas(items);
   function producto(l: ILineaLibre) {
     switch (l.tipo) {
       case "courier": return env.CONTIFICO_PRODUCTO_FLETE;
       case "reembolso": return env.CONTIFICO_PRODUCTO_ARANCEL;
+      case "gestion": return "GCOMP01";
       case "aduana": return "TADU01";
       case "delivery": return productoDelivery(l.descripcion)!;
       default: return env.CONTIFICO_PRODUCTO_SERVICIO;
@@ -54,6 +59,7 @@ export function lineasParaContifico(
   const conDescuento = (l: LineaFactura): LineaFactura => (descuentoPorcentaje > 0 ? { ...l, porcentajeDescuento: descuentoPorcentaje } : l);
   return [
     ...flete.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_FLETE, cantidad: l.libras, precio: l.precio, porcentajeIva: ivaPorcentaje })),
+    ...fleteB.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_FLETE, cantidad: l.libras, precio: l.precio, porcentajeIva: 0 })),
     ...arancel.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_ARANCEL, cantidad: 1, precio: l.total, porcentajeIva: 0 })),
     ...libres.map((l) => ({ codigoProducto: producto(l), cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
   ].filter(l => l.precio > 0 && l.cantidad > 0).map(conDescuento);

@@ -16,8 +16,8 @@ export type EstadoSri =
   | "error"
   | "simulado";
 
-export type TipoLineaLibre = "servicio" | "item" | "seguro" | "delivery" | "courier" | "reembolso" | "aduana";
-export const TIPOS_LINEA_LIBRE: TipoLineaLibre[] = ["servicio", "item", "seguro", "delivery", "courier", "reembolso", "aduana"];
+export type TipoLineaLibre = "servicio" | "item" | "seguro" | "delivery" | "courier" | "reembolso" | "aduana" | "gestion";
+export const TIPOS_LINEA_LIBRE: TipoLineaLibre[] = ["servicio", "item", "seguro", "delivery", "courier", "reembolso", "aduana", "gestion"];
 
 /** Línea escrita a mano en la factura (además de las cajas), como "Incluir servicio/ítem" en TP. */
 export interface ILineaLibre {
