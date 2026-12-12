@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ findOne: vi.fn(), updateOne: vi.fn() }));
 vi.mock("../models/index", () => ({ models: { configuraciones: { findOne: mocks.findOne, updateOne: mocks.updateOne } } }));
 
-import { guardarIvaPorcentaje, limpiarCacheIva, obtenerIvaPorcentaje } from "./configuracion_facturacion.service";
+import { obtenerTarifasBase, guardarTarifasBase, guardarIvaPorcentaje, limpiarCacheIva, obtenerIvaPorcentaje } from "./configuracion_facturacion.service";
 
 const lean = (v: unknown) => ({ lean: vi.fn().mockResolvedValue(v) });
 
@@ -39,4 +39,10 @@ describe("IVA global", () => {
     mocks.findOne.mockReturnValue(lean({ valor: "abc" }));
     expect(await obtenerIvaPorcentaje()).toBe(15);
   });
+});
+
+it("usa 2,50 por libra y conserva el flete al cambiar el arancel", async () => {
+  mocks.findOne.mockReturnValue(lean(null));
+  expect(await obtenerTarifasBase()).toEqual({ fleteLb: 6.5, arancelLb: 2.5 });
+  expect(await guardarTarifasBase({ arancelLb: "2,75" })).toEqual({ fleteLb: 6.5, arancelLb: 2.75 });
 });
