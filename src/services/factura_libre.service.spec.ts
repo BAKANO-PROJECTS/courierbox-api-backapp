@@ -62,6 +62,14 @@ const cajas = [
 ];
 
 describe("factura libre — totales", () => {
+  it("fuerza tarifa cero solo para DLV001 aunque el cliente pida IVA", () => {
+    const r = normalizarLineas([{ ...servicio, tipo: "delivery", descripcion: "Delivery", gravaIva: true }, servicio]);
+    if (!r.ok) throw new Error(r.error);
+    const salida = lineasParaContifico([], r.lineas, 15, 0);
+    expect(salida[0]).toMatchObject({ codigoProducto: "DLV001", porcentajeIva: 0 });
+    expect(totalesLibre(salida)).toMatchObject({ baseCero: 10, baseIva: 10, iva: 1.5, total: 21.5 });
+  });
+
   it("envía el producto de delivery elegido y rechaza opciones desconocidas", () => {
     const lineas = ["DELIVERY AIRPORT", "ALMACENAJE APROX + DELIVERY"].map(descripcion =>
       ({ ...servicio, tipo: "delivery" as const, descripcion }));
