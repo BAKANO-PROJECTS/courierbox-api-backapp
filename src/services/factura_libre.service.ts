@@ -41,11 +41,20 @@ export function lineasParaContifico(
   descuentoPorcentaje: number
 ): LineaFactura[] {
   const { flete, arancel } = items.length ? agruparLineas(items) : { flete: [], arancel: [] };
+  function producto(l: ILineaLibre) {
+    switch (l.tipo) {
+      case "courier": return env.CONTIFICO_PRODUCTO_FLETE;
+      case "reembolso": return env.CONTIFICO_PRODUCTO_ARANCEL;
+      case "aduana": return "TADU01";
+      case "delivery": return productoDelivery(l.descripcion)!;
+      default: return env.CONTIFICO_PRODUCTO_SERVICIO;
+    }
+  }
   const conDescuento = (l: LineaFactura): LineaFactura => (descuentoPorcentaje > 0 ? { ...l, porcentajeDescuento: descuentoPorcentaje } : l);
   return [
     ...flete.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_FLETE, cantidad: l.libras, precio: l.precio, porcentajeIva: ivaPorcentaje })),
-    ...arancel.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_ARANCEL, cantidad: l.libras, precio: l.precio, porcentajeIva: 0 })),
-    ...libres.map((l) => ({ codigoProducto: l.tipo === "delivery" ? productoDelivery(l.descripcion)! : env.CONTIFICO_PRODUCTO_SERVICIO, cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
+    ...arancel.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_ARANCEL, cantidad: 1, precio: l.total, porcentajeIva: 0 })),
+    ...libres.map((l) => ({ codigoProducto: producto(l), cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
   ].filter(l => l.precio > 0 && l.cantidad > 0).map(conDescuento);
 }
 
