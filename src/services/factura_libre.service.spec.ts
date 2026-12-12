@@ -62,6 +62,15 @@ const cajas = [
 ];
 
 describe("factura libre — totales", () => {
+  it("envía el producto de delivery elegido y rechaza opciones desconocidas", () => {
+    const lineas = ["DELIVERY AIRPORT", "ALMACENAJE APROX + DELIVERY"].map(descripcion =>
+      ({ ...servicio, tipo: "delivery" as const, descripcion }));
+    expect(normalizarLineas(lineas).ok).toBe(true);
+    expect(normalizarLineas([{ ...servicio, tipo: "delivery" }]).ok).toBe(false);
+    const salida = lineasParaContifico([], [...lineas, servicio], 15, 0);
+    expect(salida.map(l => l.codigoProducto)).toEqual(["DELAIRPORT", "VFDJ764734", "SERV01"]);
+    expect(totalesLibre(salida).total).toEqual(34.5);
+  });
   it("cajas + servicio + ítem sin IVA + seguro con 10 % de descuento", () => {
     const lineas = lineasParaContifico(cajas, [servicio, item, seguro], 15, 10);
     // flete 18.00, arancel 3.00, servicio 10.00, ítem 12.50, seguro 4.00

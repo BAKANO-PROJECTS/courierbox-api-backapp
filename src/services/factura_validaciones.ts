@@ -8,6 +8,14 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 
 type Resultado<T> = ({ ok: true } & T) | { ok: false; error: string };
 
+export function productoDelivery(descripcion: string) {
+  switch (descripcion) {
+    case "DELIVERY AIRPORT": return "DELAIRPORT";
+    case "ALMACENAJE APROX + DELIVERY": return "VFDJ764734";
+    default: return null;
+  }
+}
+
 /** Valida y redondea a centavos las líneas que escribió el counter. */
 export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[] }> {
   if (raw == null) return { ok: true, lineas: [] };
@@ -20,6 +28,9 @@ export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[
     if (!TIPOS_LINEA_LIBRE.includes(tipo as ILineaLibre["tipo"])) return { ok: false, error: `Línea ${n}: tipo inválido.` };
     const descripcion = String(l?.descripcion ?? "").trim().slice(0, 200);
     if (!descripcion) return { ok: false, error: `Línea ${n}: escribe la descripción.` };
+    if (tipo === "delivery" && !productoDelivery(descripcion)) {
+      return { ok: false, error: `Línea ${n}: selecciona un producto de Delivery del catálogo.` };
+    }
     const cantidad = Number(l?.cantidad);
     if (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > 100000) return { ok: false, error: `Línea ${n}: la cantidad debe ser mayor a 0.` };
     const precio = Number(l?.precioUnitario);
