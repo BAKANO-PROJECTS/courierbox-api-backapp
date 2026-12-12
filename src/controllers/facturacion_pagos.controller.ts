@@ -1,3 +1,4 @@
+import { pedidoFactura } from "../services/pedido_factura";
 import { enlaceTransferencia, validarEnlace } from "../services/enlace_transferencia";
 import type { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
@@ -21,10 +22,11 @@ export async function consultarTransferencia(req: Request, res: Response, next: 
   try {
     const id = validarEnlace(req.body?.token);
     if (!id) return void res.status(403).json({ error: "El enlace no es válido o venció. Solicita otro correo." });
-    const f = await models.facturas.findById(id).select("numeroFactura totalGeneral pagado porVerificar estado").lean();
+    const f = await models.facturas.findById(id).select("numeroFactura totalGeneral pagado porVerificar estado paquetes")
+      .populate("paquetes", "wr sh trackingOriginal piezas.tracking contenido pesoLb").lean();
     if (!f) return void res.status(404).json({ error: "Factura no disponible." });
     const saldo = saldoDisponible(f);
-    res.set("Cache-Control", "no-store").json({ numeroFactura: f.numeroFactura, estado: f.estado, saldo });
+    res.set("Cache-Control", "no-store").json({ numeroFactura: f.numeroFactura, estado: f.estado, saldo, paquetes: f.paquetes.map((p: any) => pedidoFactura(p)) });
   } catch (error) { next(error); }
 }
 
