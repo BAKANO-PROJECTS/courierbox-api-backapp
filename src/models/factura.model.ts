@@ -30,6 +30,7 @@ export interface ILineaLibre {
 
 export interface IFactura extends Document {
   numeroFactura: string;
+  cargos?: import("../services/tarifas_invoice").Cargo[];
   /** Id del documento en Contifico; vacío si la emisión falló. */
   contificoId: string;
   /** Clave de acceso / número de autorización del SRI (49 dígitos) cuando ya está autorizada. */
@@ -81,6 +82,7 @@ export interface IFactura extends Document {
 
 const facturaSchema = new Schema<IFactura>(
   {
+    cargos: [{ _id: false, paqueteId: String, nombre: String, pesoLb: Number, fleteLb: Number, arancelLb: Number }],
     numeroFactura: { type: String, default: "" },
     contificoId: { type: String, default: "" },
     autorizacionSri: { type: String, default: "" },
