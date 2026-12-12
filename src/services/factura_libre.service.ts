@@ -1,3 +1,4 @@
+import { pedidoFactura, descripcionPedido } from "./pedido_factura";
 import { enlaceTransferencia } from "./enlace_transferencia";
 /**
  * Factura libre (como "Crear factura" en Tracking Premium): un cliente, sus
@@ -169,16 +170,16 @@ export async function facturarLibre(e: EntradaLibre) {
   const grupos = p.items.length ? agruparLineas(p.items) : { flete: [], arancel: [] };
   const totalFlete = money(grupos.flete.reduce((s, l) => s + l.total, 0));
   const totalArancel = money(grupos.arancel.reduce((s, l) => s + l.total, 0));
-  const referencias = p.paquetes.map((x) => x.wr || x.sh || x.trackingOriginal).filter(Boolean);
+  const referencias = p.paquetes.map((x) => x.wr || x.sh || x.trackingOriginal || "");
   // Los detalles de Contifico no llevan texto: lo escrito por el counter va en la descripción.
-  const descripcion = [
+  const descripcion = descripcionPedido(p.paquetes, [
     ...p.cargos.map((c, i) => `${referencias[i] || c.paqueteId} · ${c.nombre} · ${c.pesoLb} lb × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
     ...p.libres.map((l) => `${l.cantidad} × ${l.descripcion} ($${l.precioUnitario.toFixed(2)})${l.gravaIva ? "" : " sin IVA"}`),
     ...(p.paquetes.length ? [`${pesoTotalLb.toFixed(2)} lb · ${p.paquetes.length} paquete(s): ${referencias.join(", ")}`] : []),
     ...(p.descuentoPorcentaje > 0 ? [`Descuento ${p.descuentoPorcentaje}%`] : []),
     `Casillero ${datos.codigoCasillero}`,
     `Vence ${fechaCorta(p.fechaVencimiento)}`,
-  ].join("\n");
+  ]);
 
   const identificacion = usaConsumidorFinal ? RUC_CONSUMIDOR_FINAL : datos.cedulaRuc;
   const emision = await contificoService.emitirFactura({
@@ -249,7 +250,7 @@ export function payloadEmail(f: any, clienteNombre: string, codigoCasillero: str
     totalIva: f.iva,
     totalGeneral: f.totalGeneral,
     pdfUrl: f.pdfUrl,
-    paquetes: paquetes.map((x) => ({ referencia: x.wr || x.sh || x.trackingOriginal, descripcion: x.contenido, pesoLb: x.pesoLb })),
+    paquetes: paquetes.map(pedidoFactura),
     ...(f.lineas?.length ? { lineas: f.lineas.map((l: ILineaLibre) => ({ descripcion: l.descripcion, cantidad: l.cantidad, total: money(l.cantidad * l.precioUnitario) })) } : {}),
     ...(f.descuento > 0 ? { descuento: f.descuento } : {}),
     ...(f.fechaVencimiento ? { fechaVencimiento: fechaCorta(new Date(f.fechaVencimiento)) } : {}),
@@ -264,7 +265,7 @@ export async function enviarFacturaPorEmail(facturaId: string, para?: string): P
   if (!mongoose.isValidObjectId(facturaId)) return { exito: false, error: "Factura inválida", status: 400 };
   const f: any = await models.facturas
     .findById(facturaId)
-    .populate("paquetes", "wr sh trackingOriginal contenido pesoLb")
+    .populate("paquetes", "wr sh trackingOriginal piezas.tracking contenido pesoLb")
     .populate("masterClienteId", "nombreOficial codigoCasillero email")
     .lean();
   if (!f) return { exito: false, error: "Factura no encontrada", status: 404 };
