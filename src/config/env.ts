@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { frontendConfig } from "./frontend";
 import { z } from "zod";
 
 const schema = z.object({
@@ -92,5 +93,6 @@ if (!parsed.success) {
   );
 }
 
-export const env = parsed.data;
+// FRONTEND_ORIGIN en Vercel es la lista histórica de permisos CORS.
+export const env = { ...parsed.data, ...frontendConfig(parsed.data.FRONTEND_ORIGIN) };
 export type Env = typeof env;

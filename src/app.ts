@@ -57,7 +57,7 @@ export function createApp() {
       origin: (origin, cb) => {
         // Same-origin / curl / server-to-server
         if (!origin) return cb(null, true);
-        if (env.FRONTEND_ORIGIN.includes(origin)) return cb(null, true);
+        if (env.CORS_ORIGINS.includes(origin)) return cb(null, true);
         if (ORIGIN_PATTERNS.some((re) => re.test(origin))) return cb(null, true);
         if (env.NODE_ENV === "development") return cb(null, true);
         // Devolvemos `false` (no error) para que express-cors no rompa con 500.
