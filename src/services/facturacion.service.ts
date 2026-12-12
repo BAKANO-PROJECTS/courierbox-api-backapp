@@ -1,3 +1,4 @@
+import { pedidoFactura, descripcionPedido } from "./pedido_factura";
 import mongoose from "mongoose";
 import { models } from "../models/index";
 import { contificoService, type EmisionResult } from "./contifico.service";
@@ -94,11 +95,11 @@ export async function facturarPaquetes(
   const { pesoTotalLb: pesoTotal, totalFlete, totalArancel, totalIva, totalGeneral } = totales;
   const lineas = agruparLineas(items);
   const referencias = paquetes.map((p) => p.wr || p.sh || p.trackingOriginal).filter(Boolean);
-  const descripcion = [
+  const descripcion = descripcionPedido(paquetes, [
     `${pesoTotal.toFixed(2)} lb · ${paquetes.length} paquete(s)`,
     referencias.join(", "),
     `Casillero ${datos.codigoCasillero}`,
-  ].join("\n");
+  ]);
 
   const emision: EmisionResult = await contificoService.emitirFactura({
     cliente: {
@@ -184,11 +185,7 @@ export async function facturarPaquetes(
         totalIva,
         totalGeneral: factura.totalGeneral,
         pdfUrl: factura.pdfUrl,
-        paquetes: paquetes.map((p) => ({
-          referencia: p.wr || p.sh || p.trackingOriginal,
-          descripcion: p.contenido,
-          pesoLb: p.pesoLb,
-        })),
+        paquetes: paquetes.map(pedidoFactura),
         portalUrl: `${env.FRONTEND_ORIGIN[0] ?? "https://courierboxlogistics.com"}/pagos`,
       },
     }).catch((err) => logger.error("[facturacion] notificación error:", err));
