@@ -1,3 +1,4 @@
+import { adaptarTma } from "../services/tma";
 import type { Request, Response, NextFunction } from "express";
 import {
   homologarPaquetes,
@@ -123,7 +124,7 @@ export async function postIngresoCarga(req: Request, res: Response, next: NextFu
       }
     }
 
-    const resultado = await procesarIngresoCarga(req.file.buffer, {
+    const resultado = await procesarIngresoCarga(adaptarTma(req.file.buffer), {
       aplicar,
       origenNota: req.file.originalname,
       decisiones,
