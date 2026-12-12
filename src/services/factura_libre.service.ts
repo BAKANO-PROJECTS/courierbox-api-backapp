@@ -25,7 +25,7 @@ import {
 } from "./facturacion.service";
 import type { ILineaLibre } from "../models/factura.model";
 import { resolverCargos } from "./tarifas_invoice";
-import { normalizarLineas, normalizarDescuento, resolverVencimiento } from "./factura_validaciones";
+import { productoDelivery, normalizarLineas, normalizarDescuento, resolverVencimiento } from "./factura_validaciones";
 export { normalizarLineas, normalizarDescuento, resolverVencimiento };
 const money = (n: number) => Number(n.toFixed(2));
 
@@ -45,7 +45,7 @@ export function lineasParaContifico(
   return [
     ...flete.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_FLETE, cantidad: l.libras, precio: l.precio, porcentajeIva: ivaPorcentaje })),
     ...arancel.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_ARANCEL, cantidad: l.libras, precio: l.precio, porcentajeIva: 0 })),
-    ...libres.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_SERVICIO, cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
+    ...libres.map((l) => ({ codigoProducto: l.tipo === "delivery" ? productoDelivery(l.descripcion)! : env.CONTIFICO_PRODUCTO_SERVICIO, cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
   ].filter(l => l.precio > 0 && l.cantidad > 0).map(conDescuento);
 }
 
