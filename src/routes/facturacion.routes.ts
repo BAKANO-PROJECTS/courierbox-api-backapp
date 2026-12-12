@@ -1,3 +1,4 @@
+import { obtenerEnlace, consultarTransferencia } from "../controllers/facturacion_pagos.controller";
 import { listarTarifas, guardarTarifa } from "../controllers/tarifas_invoice";
 import { Router } from "express";
 import multer from "multer";
@@ -55,6 +56,8 @@ facturacionRouter.post("/libre", requireAuth, counterAccess, emitirFacturaLibre)
 facturacionRouter.post("/:facturaId/email", requireAuth, counterAccess, enviarEmailFactura);
 facturacionRouter.post("/:facturaId/contifico-pendiente/resuelto", requireAuth, financeOnly, resolverPendienteContifico);
 facturacionRouter.get("/pendientes/:casillero", getFacturasPendientes);
+facturacionRouter.post("/:facturaId/enlace-transferencia", requireAuth, counterAccess, obtenerEnlace);
+facturacionRouter.post("/transferencia", consultarTransferencia);
 facturacionRouter.post("/pagar", upload.single("comprobante"), registrarPago);
 facturacionRouter.post("/confirmar/:facturaId", requireAuth, financeOnly, confirmarPago);
 // Anular deja las cajas otra vez por facturar: sólo quien administra las finanzas.
