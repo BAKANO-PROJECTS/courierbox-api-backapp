@@ -23,55 +23,11 @@ import {
   RUC_CONSUMIDOR_FINAL,
   type ItemTarifado,
 } from "./facturacion.service";
-import { TIPOS_LINEA_LIBRE, type ILineaLibre } from "../models/factura.model";
-import { todayAsCalendarDate, toCalendarDate } from "../utils/calendar-date";
-
-/** Igual que contifico.service: dos decimales con toFixed, para que ambos lados redondeen idéntico. */
+import type { ILineaLibre } from "../models/factura.model";
+import { resolverCargos } from "./tarifas_invoice";
+import { normalizarLineas, normalizarDescuento, resolverVencimiento } from "./factura_validaciones";
+export { normalizarLineas, normalizarDescuento, resolverVencimiento };
 const money = (n: number) => Number(n.toFixed(2));
-const MAX_LINEAS = 50;
-const DIA_MS = 24 * 60 * 60 * 1000;
-
-type Resultado<T> = ({ ok: true } & T) | { ok: false; error: string };
-
-/** Valida y redondea a centavos las líneas que escribió el counter. */
-export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[] }> {
-  if (raw == null) return { ok: true, lineas: [] };
-  if (!Array.isArray(raw)) return { ok: false, error: "Las líneas no tienen el formato esperado." };
-  if (raw.length > MAX_LINEAS) return { ok: false, error: `Máximo ${MAX_LINEAS} líneas por factura.` };
-  const lineas: ILineaLibre[] = [];
-  for (const [i, l] of raw.entries()) {
-    const n = i + 1;
-    const tipo = String(l?.tipo ?? "");
-    if (!TIPOS_LINEA_LIBRE.includes(tipo as ILineaLibre["tipo"])) return { ok: false, error: `Línea ${n}: tipo inválido.` };
-    const descripcion = String(l?.descripcion ?? "").trim().slice(0, 200);
-    if (!descripcion) return { ok: false, error: `Línea ${n}: escribe la descripción.` };
-    const cantidad = Number(l?.cantidad);
-    if (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > 100000) return { ok: false, error: `Línea ${n}: la cantidad debe ser mayor a 0.` };
-    const precio = Number(l?.precioUnitario);
-    if (!Number.isFinite(precio) || precio <= 0 || precio > 1000000) return { ok: false, error: `Línea ${n}: el precio debe ser mayor a 0.` };
-    const linea = { tipo: tipo as ILineaLibre["tipo"], descripcion, cantidad: money(cantidad), precioUnitario: money(precio), gravaIva: l?.gravaIva !== false };
-    if (linea.cantidad <= 0 || linea.precioUnitario <= 0) return { ok: false, error: `Línea ${n}: cantidad y precio deben ser de al menos 0.01.` };
-    lineas.push(linea);
-  }
-  return { ok: true, lineas };
-}
-
-/** 0 ≤ descuento < 100, en porcentaje con dos decimales (lo que Contifico recibe por línea). */
-export function normalizarDescuento(raw: unknown): Resultado<{ porcentaje: number }> {
-  const n = raw == null || raw === "" ? 0 : Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n >= 100) return { ok: false, error: "El descuento debe estar entre 0 % y 99.99 %." };
-  return { ok: true, porcentaje: money(n) };
-}
-
-/** Vencimiento: por defecto el día de emisión; nunca antes ni a más de un año. */
-export function resolverVencimiento(raw: unknown, hoy: Date = todayAsCalendarDate()): Resultado<{ fecha: Date }> {
-  if (raw == null || raw === "") return { ok: true, fecha: hoy };
-  const fecha = toCalendarDate(raw);
-  if (!fecha) return { ok: false, error: "La fecha de vencimiento no es válida." };
-  if (fecha.getTime() < hoy.getTime()) return { ok: false, error: "El vencimiento no puede ser antes de la emisión (hoy)." };
-  if (fecha.getTime() > hoy.getTime() + 366 * DIA_MS) return { ok: false, error: "El vencimiento no puede pasar de un año." };
-  return { ok: true, fecha };
-}
 
 /**
  * Todas las líneas que van a Contifico: las de cajas agrupadas por tarifa
@@ -90,7 +46,7 @@ export function lineasParaContifico(
     ...flete.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_FLETE, cantidad: l.libras, precio: l.precio, porcentajeIva: ivaPorcentaje })),
     ...arancel.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_ARANCEL, cantidad: l.libras, precio: l.precio, porcentajeIva: 0 })),
     ...libres.map((l) => ({ codigoProducto: env.CONTIFICO_PRODUCTO_SERVICIO, cantidad: l.cantidad, precio: l.precioUnitario, porcentajeIva: l.gravaIva ? ivaPorcentaje : 0 })),
-  ].map(conDescuento);
+  ].filter(l => l.precio > 0 && l.cantidad > 0).map(conDescuento);
 }
 
 export interface TotalesLibre {
@@ -113,6 +69,8 @@ export function totalesLibre(lineas: LineaFactura[]): TotalesLibre {
 export interface EntradaLibre {
   clienteId: string;
   paqueteIds?: unknown;
+  cargos?: unknown;
+  totalRevisado?: unknown;
   lineas?: unknown;
   descuentoPorcentaje?: unknown;
   fechaVencimiento?: unknown;
@@ -152,10 +110,13 @@ async function prepararLibre(e: EntradaLibre) {
     ivaPorcentaje = await obtenerIvaPorcentaje();
   }
 
+  const ajuste = resolverCargos(e.cargos, paquetes, items);
+  if (!ajuste.ok) return ajuste;
+  items = ajuste.items;
   const lineas = lineasParaContifico(items, norm.lineas, ivaPorcentaje, desc.porcentaje);
   const totales = totalesLibre(lineas);
   if (totales.total <= 0) return { ok: false as const, error: "El total debe ser mayor a $0." };
-  return { ok: true as const, cliente, paquetes, items, libres: norm.lineas, descuentoPorcentaje: desc.porcentaje, fechaVencimiento: venc.fecha, lineas, totales, ivaPorcentaje };
+  return { ok: true as const, cliente, paquetes, items, cargos: ajuste.cargos, libres: norm.lineas, descuentoPorcentaje: desc.porcentaje, fechaVencimiento: venc.fecha, lineas, totales, ivaPorcentaje };
 }
 
 /** Lo que el counter ve antes de emitir: totales del servidor y qué le falta al cliente. */
@@ -181,17 +142,21 @@ const fechaCorta = (d: Date) => d.toISOString().slice(0, 10).split("-").reverse(
 export async function facturarLibre(e: EntradaLibre) {
   const p = await prepararLibre(e);
   if (!p.ok) return { exito: false as const, error: p.error };
+  if (p.cargos.length && e.totalRevisado !== p.totales.total) {
+    return { exito: false as const, error: "El total cambió. Revisa la factura otra vez." };
+  }
   const receptor = prepararReceptor(p.cliente, p.totales.total, { consumidorFinal: e.consumidorFinal, perfilId: e.perfilId });
   if (!receptor.exito) return receptor;
   const { resuelto, datos, usaConsumidorFinal } = receptor;
 
-  const pesoTotalLb = p.items.reduce((s, i) => s + (Number(i.pesoLb) || 0), 0);
+  const pesoTotalLb = p.paquetes.reduce((s, i) => s + (Number(i.pesoLb) || 0), 0);
   const grupos = p.items.length ? agruparLineas(p.items) : { flete: [], arancel: [] };
   const totalFlete = money(grupos.flete.reduce((s, l) => s + l.total, 0));
   const totalArancel = money(grupos.arancel.reduce((s, l) => s + l.total, 0));
   const referencias = p.paquetes.map((x) => x.wr || x.sh || x.trackingOriginal).filter(Boolean);
   // Los detalles de Contifico no llevan texto: lo escrito por el counter va en la descripción.
   const descripcion = [
+    ...p.cargos.map((c, i) => `${referencias[i] || c.paqueteId} · ${c.nombre} · ${c.pesoLb} lb × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
     ...p.libres.map((l) => `${l.cantidad} × ${l.descripcion} ($${l.precioUnitario.toFixed(2)})${l.gravaIva ? "" : " sin IVA"}`),
     ...(p.paquetes.length ? [`${pesoTotalLb.toFixed(2)} lb · ${p.paquetes.length} paquete(s): ${referencias.join(", ")}`] : []),
     ...(p.descuentoPorcentaje > 0 ? [`Descuento ${p.descuentoPorcentaje}%`] : []),
@@ -205,6 +170,7 @@ export async function facturarLibre(e: EntradaLibre) {
     lineas: p.lineas,
     descripcion,
   });
+  if (emision.exito && emision.estadoSri === "simulado") return { exito: false as const, error: "Contifico no está configurado para emitir." };
   if (!emision.exito) return { exito: false as const, error: `Contifico rechazó la factura: ${emision.error}` };
 
   const factura = await models.facturas.create({
@@ -221,6 +187,7 @@ export async function facturarLibre(e: EntradaLibre) {
     pesoTotalLb,
     totalFlete,
     totalArancel,
+    cargos: p.cargos,
     lineas: p.libres,
     subtotal: p.totales.subtotal,
     descuentoPorcentaje: p.descuentoPorcentaje,

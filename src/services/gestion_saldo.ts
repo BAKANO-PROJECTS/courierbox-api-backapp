@@ -1,21 +1,16 @@
-const round2 = (n: number) => Math.round(n * 100) / 100;
+type Venta = { tipoServicio?: string; costoVenta?: number; valorTotal?: number; valorReserva?: number; valorPagado?: number };
 
-/**
- * What the client still owes. The reserva is money already handed over when the
- * gestión is created (the receipt the client gets already reads total − reserva),
- * but it never reached `valorPagado`, so every saldo kept charging it again.
- * `valorPagado` stays the sum of abonos; the reserva is subtracted here, once.
- */
-export function saldoGestion(g: { valorTotal?: number; valorReserva?: number; valorPagado?: number }): number {
-  return Math.max(0, round2(Number(g.valorTotal || 0) - Number(g.valorReserva || 0) - Number(g.valorPagado || 0)));
+// Las gestiones sin costo registrado (incluidas las de asesor) usan el total.
+export function baseVenta(g: Venta): number {
+  return g.tipoServicio !== "logistica" && Number(g.costoVenta) > 0 ? Number(g.costoVenta) : Number(g.valorTotal || 0);
 }
 
-/** Same as `saldoGestion`, for aggregation pipelines. */
-export const SALDO_GESTION_EXPR = {
-  $max: [0, { $subtract: ["$valorTotal", { $add: [{ $ifNull: ["$valorReserva", 0] }, { $ifNull: ["$valorPagado", 0] }] }] }],
-};
+export function saldoGestion(g: Venta): number {
+  const cents = (n = 0) => Math.round(Number(n) * 100);
+  return Math.max(0, cents(baseVenta(g)) - cents(g.valorReserva) - cents(g.valorPagado)) / 100;
+}
 
-/** Money received on a gestión: the reserva plus every abono, capped at the total. */
-export const COBRADO_GESTION_EXPR = {
-  $min: ["$valorTotal", { $add: [{ $ifNull: ["$valorReserva", 0] }, { $ifNull: ["$valorPagado", 0] }] }],
-};
+const base = { $cond: [{ $and: [{ $ne: ["$tipoServicio", "logistica"] }, { $gt: [{ $ifNull: ["$costoVenta", 0] }, 0] }] }, "$costoVenta", "$valorTotal"] };
+const recibido = { $add: [{ $ifNull: ["$valorReserva", 0] }, { $ifNull: ["$valorPagado", 0] }] };
+export const SALDO_GESTION_EXPR = { $max: [0, { $round: [{ $subtract: [base, recibido] }, 2] }] };
+export const COBRADO_GESTION_EXPR = { $min: [base, recibido] };

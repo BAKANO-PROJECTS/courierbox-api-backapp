@@ -42,6 +42,7 @@ vi.mock("./email.service", () => ({ sendFacturaEmitida: vi.fn() }));
 
 import {
   facturarLibre,
+  previewLibre,
   lineasParaContifico,
   normalizarDescuento,
   normalizarLineas,
@@ -191,6 +192,30 @@ describe("facturarLibre", () => {
     // 65 + 19.90 + 10 = 94.90; IVA 9.75 + 1.50
     expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({ totalFlete: 65, totalArancel: 19.9, iva: 11.25, totalGeneral: 106.15, paquetes: [P1] });
     expect(m.paquetesUpdateMany).toHaveBeenCalledWith({ _id: { $in: [P1] } }, { $set: { estado: "facturado", facturaId: "64b000000000000000000099" } });
+  });
+
+  it("edita tarifas por id sin alterar el peso real y exige el total revisado", async () => {
+    const ids = ["64b000000000000000000021", "64b000000000000000000022"];
+    const docs = ids.map((_id, i) => ({ _id, wr: "WR" + i, pesoLb: 1, masterClienteId: CLIENTE_ID }));
+    m.paquetesFind.mockReturnValue({ lean: vi.fn().mockResolvedValue(docs) });
+    m.obtenerTarifasBase.mockResolvedValue({ fleteLb: 6.5, arancelLb: 1.99 });
+    const cargos = [
+      { paqueteId: ids[1], nombre: "Especial", pesoLb: 2, fleteLb: 10, arancelLb: 0 },
+      { paqueteId: ids[0], nombre: "Express", pesoLb: 1, fleteLb: 8.99, arancelLb: 1 },
+    ];
+    const entrada = { clienteId: CLIENTE_ID, paqueteIds: ids, cargos };
+    expect(await previewLibre(entrada)).toMatchObject({ totales: { total: 34.34 } });
+    expect(await facturarLibre({ ...entrada, totalRevisado: 40 })).toMatchObject({ exito: false });
+    for (const cambio of [{ fleteLb: -1 }, { paqueteId: ids[0] }, { pesoLb: 0 }, { arancelLb: null }]) {
+      expect(await previewLibre({ ...entrada, cargos: [{ ...cargos[0], ...cambio }, cargos[1]] })).toMatchObject({ exito: false });
+    }
+    expect(m.emitirFactura).not.toHaveBeenCalled();
+    expect(await facturarLibre({ ...entrada, totalRevisado: 34.34 })).toMatchObject({ exito: true });
+    expect(m.emitirFactura.mock.calls[0][0].lineas).toMatchObject([
+      { cantidad: 1, precio: 8.99, porcentajeIva: 15 }, { cantidad: 2, precio: 10, porcentajeIva: 15 },
+      { cantidad: 1, precio: 1, porcentajeIva: 0 },
+    ]);
+    expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({ pesoTotalLb: 2, totalGeneral: 34.34, cargos: [...cargos].reverse() });
   });
 
   it("rechaza warehouses de otro cliente", async () => {

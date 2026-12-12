@@ -1,3 +1,4 @@
+import { listarTarifas, guardarTarifa } from "../controllers/tarifas_invoice";
 import { Router } from "express";
 import multer from "multer";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
@@ -32,6 +33,8 @@ const financeOnly = requireRole(["admin", "gerencia", "superadmin"]);
 // same role already trusted to release packages against a signature.
 const counterAccess = requireRole(["admin", "gerencia", "superadmin", "bodega"]);
 
+facturacionRouter.get("/tarifas-invoice", requireAuth, counterAccess, listarTarifas);
+facturacionRouter.put("/tarifas-invoice", requireAuth, financeOnly, guardarTarifa);
 facturacionRouter.get("/facturables", requireAuth, counterAccess, getFacturables);
 facturacionRouter.post("/preview", requireAuth, counterAccess, previewFactura);
 facturacionRouter.post("/validar", requireAuth, counterAccess, validarFactura);

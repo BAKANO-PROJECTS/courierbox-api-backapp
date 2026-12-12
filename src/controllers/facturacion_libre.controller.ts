@@ -6,6 +6,8 @@ import { enviarFacturaPorEmail, facturarLibre, previewLibre, type EntradaLibre }
 const entrada = (b: any): EntradaLibre => ({
   clienteId: String(b?.clienteId ?? ""),
   paqueteIds: b?.paqueteIds,
+  cargos: b?.cargos,
+  totalRevisado: b?.totalRevisado,
   lineas: b?.lineas,
   descuentoPorcentaje: b?.descuentoPorcentaje,
   fechaVencimiento: b?.fechaVencimiento,
