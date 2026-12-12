@@ -244,6 +244,10 @@ describe("la reserva cuenta como pagada", () => {
     expect(saldoGestion({ valorTotal: 500, valorReserva: 100, valorPagado: 150 })).toBe(250);
     expect(saldoGestion({ valorTotal: 500, valorReserva: 100, valorPagado: 500 })).toBe(0);
     expect(saldoGestion({ valorTotal: 500 })).toBe(500);
+    const compra = { valorTotal: 500, costoVenta: 360, valorReserva: 100, valorPagado: 70 };
+    expect(saldoGestion(compra)).toBe(190);
+    expect(saldoGestion({ ...compra, tipoServicio: "logistica" })).toBe(330);
+    expect(saldoGestion({ ...compra, costoVenta: 0 })).toBe(330);
   });
 
   it("no deja abonar más que total − reserva", async () => {
