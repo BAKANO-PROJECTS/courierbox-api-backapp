@@ -21,12 +21,13 @@ export async function resolverProductoId(codigo: string): Promise<string> {
   const clave = codigo.trim().toUpperCase();
   const cached = productoCache.get(clave);
   if (cached) return cached;
-  // El listado POS de v1 omite Delivery y Trámite Aduanal. Buscar por nombre en v2 y exigir el código exacto.
-  const ampliado = clave === "DLV001" || clave === "TADU01";
+  // El listado POS de v1 omite algunos servicios. Buscar por nombre en v2 y exigir el código exacto.
+  const busquedas: Record<string, string> = { DLV001: "Delivery", TADU01: "Aduanal", GCOMP01: "Compra" };
+  const ampliado = Object.hasOwn(busquedas, clave);
   const url = ampliado ? env.CONTIFICO_API_URL.replace(/\/v1\/?$/, "/v2/producto/") : "/producto/";
   const { data } = await http.get(url, {
     headers: headers(),
-    params: ampliado ? { search: clave === "TADU01" ? "Aduanal" : "Delivery", limit: 100 } : { codigo: clave },
+    params: ampliado ? { search: busquedas[clave], limit: 100 } : { codigo: clave },
   });
   type Producto = { codigo?: string; id?: string; estado?: string };
   const lista: Producto[] = Array.isArray(data) ? data : data?.results ?? [];
