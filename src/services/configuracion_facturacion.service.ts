@@ -48,7 +48,7 @@ export function limpiarCacheIva() {
  * Tarifa base por libra de Courier Box (flete con IVA y arancel sin IVA). Los
  * aliados con precio especial la reemplazan; el resto de cajas sale con ésta.
  */
-export const TARIFAS_BASE_DEFECTO = { fleteLb: 6.5, arancelLb: 1.99 } as const;
+export const TARIFAS_BASE_DEFECTO = { fleteLb: 6.5, arancelLb: 2.5 } as const;
 const CLAVE_TARIFAS = "facturacion.tarifasBase";
 
 export interface TarifasBase {
