@@ -10,6 +10,7 @@ type Resultado<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export function productoDelivery(descripcion: string) {
   switch (descripcion) {
+    case "Delivery": return "DLV001";
     case "DELIVERY AIRPORT": return "DELAIRPORT";
     case "ALMACENAJE APROX + DELIVERY": return "VFDJ764734";
     default: return null;
@@ -35,7 +36,7 @@ export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[
     if (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > 100000) return { ok: false, error: `Línea ${n}: la cantidad debe ser mayor a 0.` };
     const precio = Number(l?.precioUnitario);
     if (!Number.isFinite(precio) || precio <= 0 || precio > 1000000) return { ok: false, error: `Línea ${n}: el precio debe ser mayor a 0.` };
-    const linea = { tipo: tipo as ILineaLibre["tipo"], descripcion, cantidad: money(cantidad), precioUnitario: money(precio), gravaIva: l?.gravaIva !== false };
+    const linea = { tipo: tipo as ILineaLibre["tipo"], descripcion, cantidad: money(cantidad), precioUnitario: money(precio), gravaIva: tipo === "delivery" && productoDelivery(descripcion) === "DLV001" ? false : l?.gravaIva !== false };
     if (linea.cantidad <= 0 || linea.precioUnitario <= 0) return { ok: false, error: `Línea ${n}: cantidad y precio deben ser de al menos 0.01.` };
     lineas.push(linea);
   }
