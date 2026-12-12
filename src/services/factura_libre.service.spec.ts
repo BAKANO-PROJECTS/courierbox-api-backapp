@@ -62,6 +62,20 @@ const cajas = [
 ];
 
 describe("factura libre — totales", () => {
+  it("identifica los cuatro conceptos habituales y factura el reembolso por unidad", () => {
+    const r = normalizarLineas([
+      { tipo: "courier", descripcion: "Courier Services", cantidad: 25, precioUnitario: 5 },
+      { tipo: "reembolso", descripcion: "Reembolso de impuestos", cantidad: 1, precioUnitario: 328.34 },
+      { tipo: "aduana", descripcion: "Trámite Aduanal", cantidad: 1, precioUnitario: 20 },
+      { tipo: "delivery", descripcion: "Delivery", cantidad: 1, precioUnitario: 5 },
+    ]);
+    if (!r.ok) throw new Error(r.error);
+    const detalle = lineasParaContifico([], r.lineas, 15, 0);
+    expect(detalle.map(l => l.codigoProducto)).toEqual(["CATB01", "REEMB", "TADU01", "DLV001"]);
+    expect(totalesLibre(detalle)).toMatchObject({ subtotal: 478.34, iva: 21.75, total: 500.09 });
+    expect(lineasParaContifico(cajas, [], 15, 0)[1]).toMatchObject({ cantidad: 1, precio: 3 });
+  });
+
   it("fuerza tarifa cero solo para DLV001 aunque el cliente pida IVA", () => {
     const r = normalizarLineas([{ ...servicio, tipo: "delivery", descripcion: "Delivery", gravaIva: true }, servicio]);
     if (!r.ok) throw new Error(r.error);
@@ -203,7 +217,7 @@ describe("facturarLibre", () => {
     expect(r.exito).toBe(true);
     expect(m.emitirFactura.mock.calls[0][0].lineas).toEqual([
       { codigoProducto: "CATB01", cantidad: 10, precio: 6.5, porcentajeIva: 15 },
-      { codigoProducto: "REEMB", cantidad: 10, precio: 1.99, porcentajeIva: 0 },
+      { codigoProducto: "REEMB", cantidad: 1, precio: 19.9, porcentajeIva: 0 },
       { codigoProducto: "SERV01", cantidad: 2, precio: 5, porcentajeIva: 15 },
     ]);
     // 65 + 19.90 + 10 = 94.90; IVA 9.75 + 1.50
