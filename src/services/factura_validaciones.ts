@@ -37,7 +37,7 @@ export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[
     const precio = Number(l?.precioUnitario);
     if (!Number.isFinite(precio) || precio <= 0 || precio > 1000000) return { ok: false, error: `Línea ${n}: el precio debe ser mayor a 0.` };
     const linea = { tipo: tipo as ILineaLibre["tipo"], descripcion, cantidad: money(cantidad), precioUnitario: money(precio), gravaIva: tipo === "delivery" && productoDelivery(descripcion) === "DLV001" ? false : l?.gravaIva !== false };
-    if (tipo === "reembolso") linea.gravaIva = false;
+    if (tipo === "reembolso" || tipo === "gestion") linea.gravaIva = false;
     if (tipo === "courier" || tipo === "aduana") linea.gravaIva = true;
     if (linea.cantidad <= 0 || linea.precioUnitario <= 0) return { ok: false, error: `Línea ${n}: cantidad y precio deben ser de al menos 0.01.` };
     lineas.push(linea);
