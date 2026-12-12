@@ -1,3 +1,4 @@
+import { enlaceTransferencia } from "./enlace_transferencia";
 import mongoose from "mongoose";
 import { models } from "../models/index";
 import type {
@@ -82,6 +83,12 @@ async function deliverChannel(
   if (canal === "email") {
     if (!notification.destinatario) {
       return { success: false, skipped: true, error: "Contacto sin correo" };
+    }
+    if (notification.evento === "factura_emitida") {
+      return deliverEmail(notification.evento, {
+        ...notification.payload,
+        portalUrl: enlaceTransferencia(String(notification.operacionId)),
+      });
     }
     return deliverEmail(notification.evento, notification.payload);
   }

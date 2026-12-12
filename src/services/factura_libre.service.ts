@@ -1,3 +1,4 @@
+import { enlaceTransferencia } from "./enlace_transferencia";
 /**
  * Factura libre (como "Crear factura" en Tracking Premium): un cliente, sus
  * warehouses pendientes si se quiere, más líneas escritas a mano de servicio,
@@ -264,7 +265,7 @@ export async function enviarFacturaPorEmail(facturaId: string, para?: string): P
   const to = String(para || f.facturadoA?.email || f.masterClienteId?.email || "").trim().toLowerCase();
   if (!EMAIL_RX.test(to)) return { exito: false, error: "Escribe un correo válido para enviar la factura.", status: 400 };
   const nombre = f.facturadoA?.razonSocial || f.masterClienteId?.nombreOficial || "";
-  const r = await sendFacturaEmitida({ to, ...payloadEmail(f, nombre, f.masterClienteId?.codigoCasillero ?? "", f.paquetes ?? []) });
+  const r = await sendFacturaEmitida({ to, ...payloadEmail(f, nombre, f.masterClienteId?.codigoCasillero ?? "", f.paquetes ?? []), portalUrl: enlaceTransferencia(facturaId) });
   if (!r.success) return { exito: false, error: `No se pudo enviar: ${r.error ?? "error del proveedor de correo"}`, status: 502 };
   return { exito: true, para: to };
 }

@@ -1,3 +1,4 @@
+import { enlaceTransferencia, validarEnlace } from "../services/enlace_transferencia";
 import type { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
 import { models } from "../models/index";
@@ -5,6 +6,27 @@ import { registrarCobroContifico } from "../services/facturacion.service";
 import { uploadComprobante } from "../services/upload.service";
 import { PagoError, crearPago, verificarPago } from "../services/pago_factura.service";
 import { saldoDisponible } from "../services/pago_factura.calculo";
+
+export async function obtenerEnlace(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = String(req.params.facturaId);
+    if (!mongoose.isValidObjectId(id) || !await models.facturas.exists({ _id: id, estado: "pendiente" })) {
+      return void res.status(404).json({ error: "No hay una factura pendiente." });
+    }
+    res.set("Cache-Control", "no-store").json({ url: enlaceTransferencia(id) });
+  } catch (error) { next(error); }
+}
+
+export async function consultarTransferencia(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = validarEnlace(req.body?.token);
+    if (!id) return void res.status(403).json({ error: "El enlace no es válido o venció. Solicita otro correo." });
+    const f = await models.facturas.findById(id).select("numeroFactura totalGeneral pagado porVerificar estado").lean();
+    if (!f) return void res.status(404).json({ error: "Factura no disponible." });
+    const saldo = saldoDisponible(f);
+    res.set("Cache-Control", "no-store").json({ numeroFactura: f.numeroFactura, estado: f.estado, saldo });
+  } catch (error) { next(error); }
+}
 
 export async function getFacturasPendientes(req: Request<{ casillero: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -67,7 +89,11 @@ function parseIdList(value: unknown): string[] {
 
 export async function registrarPago(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const facturaIds = parseIdList(req.body?.facturaIds);
+    const directo = req.body?.token !== undefined;
+    const id = directo ? validarEnlace(req.body.token) : null;
+    if (directo && !id) return void res.status(403).json({ error: "El enlace no es válido o venció." });
+    if (directo && !req.file) return void res.status(400).json({ error: "Adjunta el comprobante de transferencia." });
+    const facturaIds = id ? [id] : parseIdList(req.body?.facturaIds);
     const referenciaPago = String(req.body?.referenciaPago ?? "").trim();
 
     if (!facturaIds.length || !referenciaPago) {
