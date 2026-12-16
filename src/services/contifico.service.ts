@@ -100,20 +100,20 @@ function esColisionDeNumero(err: unknown): boolean {
 }
 
 export function mapearEstadoSri(estado: string): EstadoSri {
-  const s = (estado ?? "").toLowerCase();
-  if (s.includes("autoriz") && !s.includes("no autoriz")) return "autorizado";
-  if (s.includes("rechaz") || s.includes("devuelt") || s.includes("no autoriz")) return "rechazado";
-  if (s.includes("enviado")) return "enviado";
-  if (s.includes("no firmado")) return "sin_enviar";
-  if (s.includes("firmado")) return "firmado";
-  return "sin_enviar";
+  const s = estado.trim().toLowerCase().replace(/[_\s-]+/g, " ");
+  if (/^(rechaz|devuelt|no autoriz)/.test(s)) return "rechazado";
+  if (/^autorizad[oa]\b/.test(s)) return "autorizado";
+  if (/^(no firmado|no enviado|sin enviar)/.test(s)) return "sin_enviar";
+  if (/^enviado/.test(s)) return "enviado";
+  if (/^firmado/.test(s)) return "firmado";
+  return "error";
 }
 
 /** Lee el documento y su estado en el SRI, y los deja en nuestra forma. */
 export async function consultarDocumento(id: string): Promise<DocumentoContifico> {
   const [doc, estado] = await Promise.all([
     http.get(`/documento/${id}/`, { headers: headers() }),
-    http.get(`/documento/${id}/estado/`, { headers: headers() }).catch(() => ({ data: {} as any })),
+    http.get(`/documento/${id}/estado/`, { headers: headers() }),
   ]);
   const d = doc.data ?? {};
   const estadoTexto = String(estado.data?.estado ?? "");
@@ -208,7 +208,17 @@ export async function emitirFactura(input: EmisionInput): Promise<EmisionResult>
     if (!id) return { exito: false, error: "Contifico no devolvió el id del documento", raw: creado };
 
     const envio = await enviarSri(id);
-    const doc = await consultarDocumento(id);
+    // El POST ya creó el documento. Una consulta fallida no debe inducir otra emisión.
+    let doc: DocumentoContifico;
+    try {
+      doc = await consultarDocumento(id);
+    } catch {
+      doc = {
+        id, numero: String(creado.documento || numero), estadoSri: "error",
+        autorizacion: "", urlRide: "", urlXml: "", raw: {},
+        mensaje: "Factura creada en Contífico. Pendiente de consultar el SRI. No volver a emitir.",
+      };
+    }
     return {
       exito: true,
       ...doc,

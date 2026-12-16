@@ -1,3 +1,5 @@
+import { env } from "../config/env";
+import { seguimientoSri } from "../services/facturacion_seguimiento";
 import { obtenerEnlace, consultarTransferencia } from "../controllers/facturacion_pagos.controller";
 import { listarTarifas, guardarTarifa } from "../controllers/tarifas_invoice";
 import { Router } from "express";
@@ -29,6 +31,14 @@ import { emitirFacturaLibre, enviarEmailFactura, previewFacturaLibre, resolverPe
 const upload = multer({ storage: multer.memoryStorage() });
 
 export const facturacionRouter = Router();
+facturacionRouter.get("/cron/sri", async (req, res, next) => {
+  if (!env.CRON_SECRET || req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
+    return res.sendStatus(401);
+  }
+  try { await seguimientoSri(); } catch (err) { return next(err); }
+  return res.sendStatus(200);
+});
+
 const financeOnly = requireRole(["admin", "gerencia", "superadmin"]);
 // Invoicing happens at the counter, which is staffed by the bodega role — the
 // same role already trusted to release packages against a signature.

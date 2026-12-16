@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { models } from "../models/index";
-import { contificoService, type EmisionResult } from "./contifico.service";
+import { contificoService } from "./contifico.service";
 import { logger } from "../utils/logger";
 import type { EstadoFactura, EstadoSri, IFactura } from "../models/factura.model";
 export interface FacturaEmitida {
@@ -29,45 +29,74 @@ export function resumenFactura(f: any, clienteNombre: string): FacturaEmitida {
   };
 }
 
-/**
- * Vuelve a preguntar a Contifico cómo va la factura en el SRI y, si sigue sin
- * enviarse, la reenvía. Sirve para el botón "Actualizar estado" y para las que
- * quedaron en proceso cuando se emitieron.
- */
+// Tanto el botón como la tarea programada solo consultan documentos existentes.
+export async function revisarSri(factura: IFactura) {
+  const filtro = {
+    _id: factura._id, contificoId: factura.contificoId, estadoSri: factura.estadoSri,
+    sriRevisadoEn: factura.sriRevisadoEn ?? null, estado: { $ne: "anulada" as const },
+  };
+  const ahora = new Date();
+  try {
+    const doc = await contificoService.consultarDocumento(factura.contificoId);
+    if (doc.id !== factura.contificoId || doc.estadoSri === "error") throw new Error("Estado desconocido");
+    const cambios = {
+      estadoSri: doc.estadoSri, mensajeSri: doc.mensaje, sriRevisadoEn: ahora,
+      ...(doc.autorizacion && { autorizacionSri: doc.autorizacion }),
+      ...(doc.urlRide && { pdfUrl: doc.urlRide }),
+      ...(doc.urlXml && { xmlUrl: doc.urlXml }),
+      ...(doc.numero && { numeroFactura: doc.numero }),
+      ...(doc.estadoSri === "autorizado" && !factura.autorizadaEn && { autorizadaEn: ahora }),
+    };
+    const result = await models.facturas.updateOne(filtro, { $set: cambios }, { timestamps: false });
+    if (!result.matchedCount) return null;
+    Object.assign(factura, cambios);
+    return doc.estadoSri;
+  } catch {
+    await models.facturas.updateOne(filtro, { $set: { sriRevisadoEn: ahora } }, { timestamps: false });
+    return null;
+  }
+}
+
 export async function sincronizarFacturaSri(facturaId: string): Promise<{ exito: true; factura: FacturaEmitida } | { exito: false; error: string }> {
   if (!mongoose.isValidObjectId(facturaId)) return { exito: false, error: "Factura inválida" };
   const factura = await models.facturas.findById(facturaId);
   if (!factura) return { exito: false, error: "Factura no encontrada" };
-  if (!factura.contificoId) return { exito: false, error: "Esta factura no se emitió en Contifico." };
-
-  try {
-    let doc = await contificoService.consultarDocumento(factura.contificoId);
-    if (doc.estadoSri === "sin_enviar" || doc.estadoSri === "rechazado") {
-      await contificoService.enviarSri(factura.contificoId);
-      doc = await contificoService.consultarDocumento(factura.contificoId);
-    }
-    aplicarDocumento(factura, doc);
-    await factura.save();
-    const cliente = await models.masterClientes.findById(factura.masterClienteId).select("nombreOficial").lean();
-    return { exito: true, factura: resumenFactura(factura, String((cliente as any)?.nombreOficial ?? "")) };
-  } catch (err: any) {
-    factura.estadoSri = "error";
-    factura.mensajeSri = String(err?.message ?? err);
-    factura.sriRevisadoEn = new Date();
-    await factura.save();
-    return { exito: false, error: factura.mensajeSri };
+  if (!factura.contificoId || factura.estado === "anulada" || factura.estadoSri === "simulado") {
+    return { exito: false, error: "Factura sin documento activo en Contífico." };
   }
+  if (factura.estadoSri !== "autorizado" && !await revisarSri(factura)) {
+    return { exito: false, error: "No se pudo confirmar el estado del SRI. Actualiza el historial e intenta de nuevo." };
+  }
+  const cliente = await models.masterClientes.findById(factura.masterClienteId).select("nombreOficial").lean();
+  return { exito: true, factura: resumenFactura(factura, String(cliente?.nombreOficial ?? "")) };
 }
 
-function aplicarDocumento(factura: IFactura, doc: Awaited<ReturnType<typeof contificoService.consultarDocumento>>) {
-  factura.estadoSri = doc.estadoSri;
-  factura.mensajeSri = doc.mensaje;
-  factura.autorizacionSri = doc.autorizacion || factura.autorizacionSri;
-  factura.pdfUrl = doc.urlRide || factura.pdfUrl;
-  factura.xmlUrl = doc.urlXml || factura.xmlUrl;
-  if (doc.numero) factura.numeroFactura = doc.numero;
-  factura.sriRevisadoEn = new Date();
-  if (doc.estadoSri === "autorizado" && !factura.autorizadaEn) factura.autorizadaEn = new Date();
+export async function seguimientoSri() {
+  const activas = { estado: { $ne: "anulada" as const }, contificoId: { $type: "string" as const, $ne: "" } };
+  const desde = (minutos: number) => new Date(Date.now() - minutos * 60000);
+  const pendientes = await models.facturas.find({
+    ...activas,
+    $or: [
+      { sriRevisadoEn: null, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error", "rechazado"] } },
+      { sriRevisadoEn: { $lt: desde(1) }, createdAt: { $gte: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
+      { sriRevisadoEn: { $lt: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
+      { sriRevisadoEn: { $lt: desde(1440) }, estadoSri: "rechazado" },
+    ],
+  }).sort({ sriRevisadoEn: 1 }).limit(20);
+  const resultados: (EstadoSri | null)[] = [];
+  for (let i = 0; i < pendientes.length; i += 4) {
+    resultados.push(...await Promise.all(pendientes.slice(i, i + 4).map(revisarSri)));
+  }
+  const estados = await models.facturas.aggregate([
+    { $match: { estado: { $ne: "anulada" as const }, createdAt: { $gte: desde(30 * 1440) } } },
+    { $group: { _id: "$estadoSri", total: { $sum: 1 }, conClave: { $sum: { $cond: [
+      { $regexMatch: { input: { $ifNull: ["$autorizacionSri", ""] }, regex: /^[0-9]{49}$/ } }, 1, 0,
+    ] } } } },
+  ]);
+  logger.info("[sri] seguimiento", {
+    consultadas: resultados.length, autorizadas: resultados.filter(x => x === "autorizado").length,
+    sinConfirmar: resultados.filter(x => !x).length, ultimos30Dias: estados,
+  });
 }
 
 /** Al confirmar el pago, el cobro también queda en Contifico; si falla no bloquea. */

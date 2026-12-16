@@ -13,6 +13,7 @@
     }
   ],
   "crons": [
+    { "path": "/api/v1/facturacion/cron/sri", "schedule": "*/2 * * * *" },
     {
       "path": "/api/v1/cuentas-cobrar/cron/recordatorios",
       "schedule": "0 13 * * *"

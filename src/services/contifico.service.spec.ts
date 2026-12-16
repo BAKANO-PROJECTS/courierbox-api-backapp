@@ -245,6 +245,23 @@ describe("contifico — emitirFactura", () => {
     expect(r.error).toContain('"CATB01" no existe');
   });
 
+  it("conserva el documento creado aunque falle la lectura del estado", async () => {
+    mocks.get.mockImplementation(async (url: string, config?: any) => {
+      if (url.endsWith("/estado/")) throw new Error("timeout");
+      return respuestaGet(url, config);
+    });
+    expect(await emitirFactura(input)).toMatchObject({ exito: true, id: "nuevo123", estadoSri: "error" });
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("no confunde estados pendientes o negativos con autorizaciones", () => {
+    expect(mapearEstadoSri("Pendiente de autorización")).toBe("error");
+    expect(mapearEstadoSri("NO_AUTORIZADO")).toBe("rechazado");
+    expect(mapearEstadoSri("")).toBe("error");
+    expect(mapearEstadoSri("No enviado")).toBe("sin_enviar");
+  });
+
   it("si el envío al SRI falla, la factura queda creada y se reporta el estado real", async () => {
     mocks.put.mockRejectedValue({ response: { status: 500, data: "SRI caído" } });
     mocks.get.mockImplementation(async (url: string, config?: any) =>
