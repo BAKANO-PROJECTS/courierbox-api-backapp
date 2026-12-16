@@ -94,10 +94,10 @@ export async function facturarPaquetes(
 
   const { pesoTotalLb: pesoTotal, totalFlete, totalArancel, totalIva, totalGeneral } = totales;
   const lineas = agruparLineas(items);
-  const referencias = paquetes.map((p) => p.wr || p.sh || p.trackingOriginal).filter(Boolean);
+  const referencias = [...new Set(paquetes.map((p) => pedidoFactura(p).referencia).filter(Boolean))];
   const descripcion = descripcionPedido(paquetes, [
     `${pesoTotal.toFixed(2)} lb · ${paquetes.length} paquete(s)`,
-    referencias.join(", "),
+    ...(referencias.length ? [referencias.join(", ")] : []),
     `Casillero ${datos.codigoCasillero}`,
   ]);
 

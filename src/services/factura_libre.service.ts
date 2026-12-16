@@ -170,15 +170,15 @@ export async function facturarLibre(e: EntradaLibre) {
   const grupos = p.items.length ? agruparLineas(p.items) : { flete: [], arancel: [] };
   const totalFlete = money(grupos.flete.reduce((s, l) => s + l.total, 0));
   const totalArancel = money(grupos.arancel.reduce((s, l) => s + l.total, 0));
-  const referencias = p.paquetes.map((x) => x.wr || x.sh || x.trackingOriginal || "");
+  const referencias = p.paquetes.map((x) => pedidoFactura(x).referencia);
+  const resumenRefs = p.cargos.length ? "" : [...new Set(referencias.filter(Boolean))].join(", ");
   // Los detalles de Contifico no llevan texto: lo escrito por el counter va en la descripción.
   const descripcion = descripcionPedido(p.paquetes, [
-    ...p.cargos.map((c, i) => `${referencias[i] || c.paqueteId} · ${c.nombre} · ${c.pesoLb} lb × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
+    ...p.cargos.map((c, i) => `${referencias[i] || `Paquete ${i + 1}`} · ${c.nombre} · ${c.pesoLb} lb × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
     ...p.libres.map((l) => `${l.cantidad} × ${l.descripcion} ($${l.precioUnitario.toFixed(2)})${l.gravaIva ? "" : " sin IVA"}`),
-    ...(p.paquetes.length ? [`${pesoTotalLb.toFixed(2)} lb · ${p.paquetes.length} paquete(s): ${referencias.join(", ")}`] : []),
+    ...(p.paquetes.length ? [`${pesoTotalLb.toFixed(2)} lb · ${p.paquetes.length} paquete(s)${resumenRefs ? ": " + resumenRefs : ""}`] : []),
     ...(p.descuentoPorcentaje > 0 ? [`Descuento ${p.descuentoPorcentaje}%`] : []),
     `Casillero ${datos.codigoCasillero}`,
-    `Vence ${fechaCorta(p.fechaVencimiento)}`,
   ]);
 
   const identificacion = usaConsumidorFinal ? RUC_CONSUMIDOR_FINAL : datos.cedulaRuc;

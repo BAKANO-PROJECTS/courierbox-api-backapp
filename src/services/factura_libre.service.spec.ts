@@ -231,6 +231,7 @@ describe("facturarLibre", () => {
       { codigoProducto: "REEMB", cantidad: 1, precio: 19.9, porcentajeIva: 0 },
       { codigoProducto: "SERV01", cantidad: 2, precio: 5, porcentajeIva: 15 },
     ]);
+    expect(m.emitirFactura.mock.calls[0][0].descripcion).toContain("1 paquete(s): WR1");
     // 65 + 19.90 + 10 = 94.90; IVA 9.75 + 1.50
     expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({ totalFlete: 65, totalArancel: 19.9, iva: 11.25, totalGeneral: 106.15, paquetes: [P1] });
     expect(m.paquetesUpdateMany).toHaveBeenCalledWith({ _id: { $in: [P1] } }, { $set: { estado: "facturado", facturaId: "64b000000000000000000099" } });
@@ -238,7 +239,7 @@ describe("facturarLibre", () => {
 
   it("edita tarifas por id sin alterar el peso real y exige el total revisado", async () => {
     const ids = ["64b000000000000000000021", "64b000000000000000000022"];
-    const docs = ids.map((_id, i) => ({ _id, wr: "WR" + i, pesoLb: 1, masterClienteId: CLIENTE_ID }));
+    const docs = ids.map((_id, i) => ({ _id, wr: "WR" + i, trackingOriginal: "TRK" + i, pesoLb: 1, masterClienteId: CLIENTE_ID }));
     m.paquetesFind.mockReturnValue({ lean: vi.fn().mockResolvedValue(docs) });
     m.obtenerTarifasBase.mockResolvedValue({ fleteLb: 6.5, arancelLb: 1.99 });
     const cargos = [
@@ -257,6 +258,11 @@ describe("facturarLibre", () => {
       { cantidad: 1, precio: 8.99, porcentajeIva: 15 }, { cantidad: 2, precio: 10, porcentajeIva: 15 },
       { cantidad: 1, precio: 1, porcentajeIva: 0 },
     ]);
+    const { descripcion } = m.emitirFactura.mock.calls[0][0];
+    expect(descripcion).toContain("Tracking: TRK0 · TRK1");
+    expect(descripcion.match(/WR\d/g)).toEqual(["WR0", "WR1"]);
+    expect(descripcion).not.toMatch(/vence|vencimiento/i);
+    expect(m.facturasCreate.mock.calls[0][0].fechaVencimiento).toBeInstanceOf(Date);
     expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({ pesoTotalLb: 2, totalGeneral: 34.34, cargos: [...cargos].reverse() });
   });
 
