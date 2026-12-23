@@ -49,6 +49,8 @@ export interface IFactura extends Document {
   totalFlete: number;
   totalArancel: number;
   totalGeneral: number;
+  correoReenviadoEn?: Date;
+  notificacionOmitida?: boolean;
   ivaPaquetes?: number;
   iva: number;
   /** Factura libre: servicios, ítems y seguro. Las de sólo cajas la dejan vacía. */
@@ -108,6 +110,8 @@ const facturaSchema = new Schema<IFactura>(
     totalFlete: { type: Number, default: 0 },
     totalArancel: { type: Number, default: 0 },
     totalGeneral: { type: Number, default: 0 },
+    correoReenviadoEn: Date,
+    notificacionOmitida: Boolean,
     ivaPaquetes: Number,
     iva: { type: Number, default: 0 },
     lineas: {
