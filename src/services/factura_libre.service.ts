@@ -9,9 +9,8 @@ import { enlaceTransferencia } from "./enlace_transferencia";
 import mongoose from "mongoose";
 import { models } from "../models/index";
 import { env } from "../config/env";
-import { logger } from "../utils/logger";
 import { armarDetalles, contificoService, type LineaFactura } from "./contifico.service";
-import { createAndSendNotification } from "./notification.service";
+import { notificarFactura } from "./correo_factura";
 import { sendFacturaEmitida } from "./email.service";
 import { obtenerIvaPorcentaje } from "./configuracion_facturacion.service";
 import {
@@ -192,6 +191,7 @@ export async function facturarLibre(e: EntradaLibre) {
 
   const factura = await models.facturas.create({
     numeroFactura: emision.numero,
+    notificacionOmitida: e.notificar === false,
     contificoId: emision.id,
     autorizacionSri: emision.autorizacion,
     estadoSri: emision.estadoSri,
@@ -224,19 +224,17 @@ export async function facturarLibre(e: EntradaLibre) {
     await models.paquetes.updateMany({ _id: { $in: p.paquetes.map((x) => x._id) } }, { $set: { estado: "facturado", facturaId: factura._id } });
   }
 
-  if (e.notificar !== false && (datos.email || datos.telefono)) {
-    createAndSendNotification({
-      evento: "factura_emitida",
-      destinatario: datos.email,
-      destinatarioTelefono: datos.telefono,
-      destinatarioNombre: datos.nombreOficial,
-      operacionTipo: "factura",
-      operacionId: factura._id.toString(),
-      payload: { to: datos.email, ...payloadEmail(factura, datos.nombreOficial, datos.codigoCasillero, p.paquetes) },
-    }).catch((err) => logger.error("[factura-libre] notificación error:", err));
-  }
+  const estadoCorreo = await notificarFactura({
+    evento: "factura_emitida",
+    destinatario: datos.email,
+    destinatarioTelefono: datos.telefono,
+    destinatarioNombre: datos.nombreOficial,
+    operacionTipo: "factura",
+    operacionId: factura._id.toString(),
+    payload: { to: datos.email, ...payloadEmail(factura, datos.nombreOficial, datos.codigoCasillero, p.paquetes) },
+  }, e.notificar !== false);
 
-  return { exito: true as const, factura: resumenFactura(factura, datos.nombreOficial) };
+  return { exito: true as const, factura: { ...resumenFactura(factura, datos.nombreOficial), estadoCorreo } };
 }
 
 /** Lo que la plantilla de correo de factura necesita, para la emisión y para reenviarla. */
@@ -275,5 +273,8 @@ export async function enviarFacturaPorEmail(facturaId: string, para?: string): P
   const nombre = f.facturadoA?.razonSocial || f.masterClienteId?.nombreOficial || "";
   const r = await sendFacturaEmitida({ to, ...payloadEmail(f, nombre, f.masterClienteId?.codigoCasillero ?? "", f.paquetes ?? []), portalUrl: enlaceTransferencia(facturaId) });
   if (!r.success) return { exito: false, error: `No se pudo enviar: ${r.error ?? "error del proveedor de correo"}`, status: 502 };
+  // El proveedor ya aceptó el correo. No inducir otro envío si falla el registro.
+  await models.facturas.updateOne({ _id: facturaId }, { $set: { correoReenviadoEn: new Date() } }, { timestamps: false })
+    .catch(() => console.warn("[facturacion] No se pudo registrar la fecha del reenvío"));
   return { exito: true, para: to };
 }
