@@ -1,3 +1,4 @@
+import { Recepcion } from "./recepcion.model";
 import { Payment } from "./payment.model";
 import { User } from "./user.model";
 import { MasterCliente } from "./master_cliente.model";
@@ -31,6 +32,7 @@ import { CuentaCobrar } from "./cuenta_cobrar.model";
 import { ApunteAsistencia, ClienteAsistencia, PendienteAsistencia, RecordatorioGerencia } from "./asistencia.model";
 
 export const models = {
+  recepciones: Recepcion,
   payments: Payment,
   users: User,
   masterClientes: MasterCliente,
