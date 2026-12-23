@@ -106,6 +106,10 @@ describe("contifico — bloques del documento", () => {
   });
 
   it("consumidor final usa la persona 9999999999 que ya existe en la cuenta", () => {
+    const consumidor = clienteContifico({ identificacion: "9999999999999", razonSocial: "x" });
+    expect(consumidor).not.toHaveProperty("email");
+    expect(consumidor).not.toHaveProperty("direccion");
+    expect(consumidor).not.toHaveProperty("telefonos");
     expect(clienteContifico({ identificacion: "9999999999999", razonSocial: "x" })).toMatchObject({
       cedula: "9999999999", ruc: "9999999999999", razon_social: "Consumidor Final", tipo: "N",
     });
