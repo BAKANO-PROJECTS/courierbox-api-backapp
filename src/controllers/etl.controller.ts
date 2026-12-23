@@ -128,6 +128,7 @@ export async function postIngresoCarga(req: Request, res: Response, next: NextFu
       aplicar,
       origenNota: req.file.originalname,
       decisiones,
+      recepcionNumero: req.body?.recepcionNumero,
     });
     res.status(200).json(resultado);
   } catch (err: any) {
@@ -157,7 +158,7 @@ export async function postIngresoManual(req: Request, res: Response, next: NextF
     }
     const aplicar = ["1", "true", "si"].includes(String(req.query.aplicar ?? "").toLowerCase());
     const decisiones = req.body?.decisiones && typeof req.body.decisiones === "object" && !Array.isArray(req.body.decisiones) ? (req.body.decisiones as Decisiones) : {};
-    const resultado = await procesarIngresoManual(filas, { aplicar, origenNota: "ingreso manual", decisiones });
+    const resultado = await procesarIngresoManual(filas, { aplicar, origenNota: "ingreso manual", decisiones, recepcionNumero: req.body?.recepcionNumero });
     res.status(200).json(resultado);
   } catch (err: any) {
     if (err?.status === 400) return void res.status(400).json({ error: err.message });
