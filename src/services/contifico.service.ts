@@ -142,23 +142,11 @@ export async function enviarSri(id: string): Promise<{ ok: boolean; mensaje: str
 }
 
 /**
- * Crea la factura, la manda al SRI y devuelve cómo quedó. Sin credenciales
- * devuelve una emisión simulada marcada como tal, para no fingir un número real.
+ * Ambas vías de facturación requieren una emisión real.
  */
 export async function emitirFactura(input: EmisionInput): Promise<EmisionResult> {
   if (!estaConfigurado()) {
-    logger.warn("[contifico] API key o token no configurado — emisión simulada");
-    return {
-      exito: true,
-      id: "",
-      numero: `SIM-${Date.now().toString(36).toUpperCase()}`,
-      estadoSri: "simulado",
-      autorizacion: "",
-      urlRide: "",
-      urlXml: "",
-      mensaje: "Contifico no está configurado; la factura no se emitió de verdad.",
-      raw: { simulado: true },
-    };
+    return { exito: false, error: "Falta configurar el acceso o el punto de venta de Contifico." };
   }
 
   try {
