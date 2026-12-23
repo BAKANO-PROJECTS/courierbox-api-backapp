@@ -194,6 +194,25 @@ describe("procesarIngresoCarga — aplicar", () => {
     mocks.paquetesUpdateOne.mockResolvedValue({});
   });
 
+  it("asocia las cajas del archivo a una sola recepción y conserva los ceros", async () => {
+    conClientes([]);
+    await procesarIngresoCarga(ARCHIVO, { aplicar: true, recepcionNumero: " 001-a " });
+    expect(mocks.paquetesCreate).toHaveBeenCalledTimes(15);
+    for (const [doc] of mocks.paquetesCreate.mock.calls) {
+      expect(doc).toMatchObject({ recepcionNumero: "001-A", recepcionFecha: expect.any(Date) });
+    }
+  });
+
+  it("no traslada cajas a otra recepción ni crea clientes para filas en conflicto", async () => {
+    conClientes([]);
+    mocks.paquetesFindOne.mockReturnValue(lean({ estado: "importado", recepcionNumero: "R1" }));
+    const r = await procesarIngresoManual([{ wr: "WR123456", peso: 2, cliente: "Cliente ejemplo" }], { aplicar: true, recepcionNumero: "R2" });
+    expect(r.omitidos).toBe(1);
+    expect(r.errores[0]).toContain("R1");
+    expect(mocks.paquetesUpdateOne).not.toHaveBeenCalled();
+    expect(mocks.clientesCreate).not.toHaveBeenCalled();
+  });
+
   it("crea el cliente que no existe, con casillero, y le cuelga el paquete", async () => {
     conClientes([]);
 
