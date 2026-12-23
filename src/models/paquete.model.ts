@@ -32,6 +32,8 @@ export interface IPieza {
 }
 
 export interface IPaquete extends Document {
+  recepcionNumero?: string;
+  recepcionFecha?: Date;
   wr: string;
   sh: string;
   mg: string;
@@ -73,6 +75,8 @@ export interface IPaquete extends Document {
 
 const paqueteSchema = new Schema<IPaquete>(
   {
+    recepcionNumero: { type: String, index: true, sparse: true },
+    recepcionFecha: Date,
     wr: { type: String, default: "" },
     sh: { type: String, default: "", uppercase: true, trim: true },
     mg: { type: String, default: "" },
