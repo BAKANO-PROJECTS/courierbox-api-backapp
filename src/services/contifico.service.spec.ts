@@ -327,3 +327,19 @@ describe("contifico — diagnóstico", () => {
     expect(d.productos[1]).toMatchObject({ id: null, error: expect.stringContaining('"REEMB" no existe') });
   });
 });
+
+it("acepta el estado confirmado para el mismo documento aunque falle el detalle del RIDE", async () => {
+  const { consultarDocumento } = await import("./contifico.service");
+  mocks.get.mockImplementation(async (url: string) => {
+    if (url.endsWith("/estado/")) return { data: { documento_id: "qa", estado: "Autorizado" } };
+    throw new Error("timeout");
+  });
+  expect(await consultarDocumento("qa")).toMatchObject({ id: "qa", estadoSri: "autorizado", urlRide: "" });
+});
+
+it("no mezcla una autorización con el estado de otro documento", async () => {
+  const { consultarDocumento } = await import("./contifico.service");
+  mocks.get.mockImplementation(async (url: string) => url.endsWith("/estado/")
+    ? { data: { documento_id: "otro", estado: "Autorizado" } } : { data: { id: "qa" } });
+  await expect(consultarDocumento("qa")).rejects.toThrow();
+});
