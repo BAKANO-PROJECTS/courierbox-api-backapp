@@ -1,3 +1,4 @@
+import { consultarCorreo } from "../services/correo_factura";
 import type { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
 import { models } from "../models/index";
@@ -153,6 +154,7 @@ export async function getFacturaDetalle(req: Request, res: Response, next: NextF
     if (!mongoose.isValidObjectId(id)) return void res.status(400).json({ error: "Factura inválida" });
     const factura = await models.facturas
       .findById(id)
+      .select("-contificoResponse")
       .populate("paquetes")
       .populate("masterClienteId", "nombreOficial codigoCasillero cedulaRuc email telefono direccion")
       .lean();
@@ -168,8 +170,11 @@ export async function getFacturaDetalle(req: Request, res: Response, next: NextF
       monto: p.facturas.find((a) => String(a.facturaId) === String(factura._id))?.monto ?? 0,
     }));
     const r = resumenFactura(factura, aplicaciones);
+    const estadoCorreo = factura.correoReenviadoEn ? "enviado"
+      : factura.notificacionOmitida ? "omitido"
+      : await consultarCorreo(id).catch(() => undefined);
     res.status(200).json({
-      factura,
+      factura: { ...factura, estadoCorreo },
       pagos: pagos.map((p, i) => ({ ...p, montoAplicado: aplicaciones[i]!.monto })),
       resumenPagos: { numeroPagos: pagos.length, pagado: r.pagado, porVerificar: r.porVerificar, pendiente: r.pendiente },
     });
@@ -178,7 +183,7 @@ export async function getFacturaDetalle(req: Request, res: Response, next: NextF
   }
 }
 
-/** Vuelve a consultar (y reenvía si hace falta) el estado de la factura en el SRI. */
+/** Vuelve a consultar el estado de la factura en el SRI. */
 export async function sincronizarSri(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await sincronizarFacturaSri(String(req.params.facturaId));
@@ -242,10 +247,13 @@ export async function getHistorialFacturas(req: Request, res: Response, next: Ne
     if (q.length >= 2) {
       const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       const clientes = await models.masterClientes.find({ $or: [{ nombreOficial: rx }, { codigoCasillero: rx }, { cedulaRuc: rx }] }).select("_id").lean();
-      filtro.$or = [{ numeroFactura: rx }, { "facturadoA.razonSocial": rx }, { "facturadoA.identificacion": rx }, { masterClienteId: { $in: clientes.map((c) => c._id) } }];
+      const cajas = await models.paquetes.find({ $or: [{ wr: rx }, { sh: rx }, { trackingOriginal: rx }, { "piezas.tracking": rx }] })
+        .select("_id").lean();
+      filtro.$or = [{ paquetes: { $in: cajas.map(c => c._id) } }, { numeroFactura: rx }, { "facturadoA.razonSocial": rx }, { "facturadoA.identificacion": rx }, { masterClienteId: { $in: clientes.map((c) => c._id) } }];
     }
     const facturas = await models.facturas
       .find(filtro)
+      .select("-contificoResponse")
       .populate("paquetes", "wr sh contenido pesoLb")
       .populate("masterClienteId", "nombreOficial codigoCasillero cedulaRuc")
       .populate("anuladaPor", "name email")
