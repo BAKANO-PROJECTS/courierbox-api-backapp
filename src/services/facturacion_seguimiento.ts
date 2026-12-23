@@ -4,6 +4,7 @@ import { contificoService } from "./contifico.service";
 import { logger } from "../utils/logger";
 import type { EstadoFactura, EstadoSri, IFactura } from "../models/factura.model";
 export interface FacturaEmitida {
+  estadoCorreo?: import("./correo_factura").EstadoCorreo;
   facturaId: string;
   numeroFactura: string;
   estadoSri: EstadoSri;
@@ -39,6 +40,7 @@ export async function revisarSri(factura: IFactura) {
   try {
     const doc = await contificoService.consultarDocumento(factura.contificoId);
     if (doc.id !== factura.contificoId || doc.estadoSri === "error") throw new Error("Estado desconocido");
+    if (factura.estadoSri === "autorizado" && doc.estadoSri !== "autorizado") throw new Error("Consulta inconcluyente");
     const cambios = {
       estadoSri: doc.estadoSri, mensajeSri: doc.mensaje, sriRevisadoEn: ahora,
       ...(doc.autorizacion && { autorizacionSri: doc.autorizacion }),
@@ -61,10 +63,11 @@ export async function sincronizarFacturaSri(facturaId: string): Promise<{ exito:
   if (!mongoose.isValidObjectId(facturaId)) return { exito: false, error: "Factura inválida" };
   const factura = await models.facturas.findById(facturaId);
   if (!factura) return { exito: false, error: "Factura no encontrada" };
-  if (!factura.contificoId || factura.estado === "anulada" || factura.estadoSri === "simulado") {
+  if (!factura.contificoId || factura.estado === "anulada" || factura.estado === "cancelada" || factura.estadoSri === "simulado") {
     return { exito: false, error: "Factura sin documento activo en Contífico." };
   }
-  if (factura.estadoSri !== "autorizado" && !await revisarSri(factura)) {
+  const incompleta = !factura.pdfUrl || !factura.xmlUrl || !factura.autorizacionSri;
+  if ((factura.estadoSri !== "autorizado" || incompleta) && !await revisarSri(factura)) {
     return { exito: false, error: "No se pudo confirmar el estado del SRI. Actualiza el historial e intenta de nuevo." };
   }
   const cliente = await models.masterClientes.findById(factura.masterClienteId).select("nombreOficial").lean();
@@ -72,11 +75,23 @@ export async function sincronizarFacturaSri(facturaId: string): Promise<{ exito:
 }
 
 export async function seguimientoSri() {
-  const activas = { estado: { $ne: "anulada" as const }, contificoId: { $type: "string" as const, $ne: "" } };
+  const activas = { estado: { $nin: ["anulada", "cancelada"] as const }, contificoId: { $type: "string" as const, $ne: "" } };
   const desde = (minutos: number) => new Date(Date.now() - minutos * 60000);
   const pendientes = await models.facturas.find({
     ...activas,
     $or: [
+      {
+        estadoSri: "autorizado",
+        $and: [
+          { $or: [{ pdfUrl: { $in: ["", null] } }, { xmlUrl: { $in: ["", null] } }, { autorizacionSri: { $in: ["", null] } }] },
+          { $or: [
+            { sriRevisadoEn: null },
+            { sriRevisadoEn: { $lt: desde(2) }, createdAt: { $gte: desde(60) } },
+            { sriRevisadoEn: { $lt: desde(60) }, createdAt: { $gte: desde(1440) } },
+            { sriRevisadoEn: { $lt: desde(1440) }, createdAt: { $gte: desde(30 * 1440) } },
+          ] },
+        ],
+      },
       { sriRevisadoEn: null, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error", "rechazado"] } },
       { sriRevisadoEn: { $lt: desde(1) }, createdAt: { $gte: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
       { sriRevisadoEn: { $lt: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
@@ -88,12 +103,23 @@ export async function seguimientoSri() {
     resultados.push(...await Promise.all(pendientes.slice(i, i + 4).map(revisarSri)));
   }
   const estados = await models.facturas.aggregate([
-    { $match: { estado: { $ne: "anulada" as const }, createdAt: { $gte: desde(30 * 1440) } } },
-    { $group: { _id: "$estadoSri", total: { $sum: 1 }, conClave: { $sum: { $cond: [
+    { $match: { estado: { $nin: ["anulada", "cancelada"] }, createdAt: { $gte: desde(30 * 1440) } } },
+    { $group: { _id: "$estadoSri", total: { $sum: 1 },
+      conCorreo: { $sum: { $cond: [{ $gt: ["$facturadoA.email", ""] }, 1, 0] } },
+      conPDF: { $sum: { $cond: [{ $gt: ["$pdfUrl", ""] }, 1, 0] } },
+      conXML: { $sum: { $cond: [{ $gt: ["$xmlUrl", ""] }, 1, 0] } },
+      conClave: { $sum: { $cond: [
       { $regexMatch: { input: { $ifNull: ["$autorizacionSri", ""] }, regex: /^[0-9]{49}$/ } }, 1, 0,
     ] } } } },
   ]);
+  const correos = await models.notificaciones.aggregate([
+    { $match: { evento: "factura_emitida", createdAt: { $gte: desde(30 * 1440) } } },
+    { $unwind: { path: "$entregas", preserveNullAndEmptyArrays: true } },
+    { $match: { "entregas.canal": { $in: ["email", null] } } },
+    { $group: { _id: { $ifNull: ["$entregas.estado", "sin_confirmar"] }, total: { $sum: 1 } } },
+  ]);
   logger.info("[sri] seguimiento", {
+    correos,
     consultadas: resultados.length, autorizadas: resultados.filter(x => x === "autorizado").length,
     sinConfirmar: resultados.filter(x => !x).length, ultimos30Dias: estados,
   });
