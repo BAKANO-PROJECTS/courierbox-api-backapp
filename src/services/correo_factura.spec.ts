@@ -13,7 +13,7 @@ it("espera el resultado del canal de correo y no lo confunde con WhatsApp", asyn
   enviar.mockResolvedValueOnce({ entregas: [{ canal: "email", estado: "fallida" }] });
   expect(await notificarFactura(input)).toBe("fallido");
   enviar.mockRejectedValueOnce(new Error("timeout"));
-  expect(await notificarFactura(input)).toBe("pendiente");
+  expect(await notificarFactura(input)).toBe("sin_confirmar");
 });
 
 it("respeta no notificar y la ausencia de datos de contacto", async () => {
@@ -21,4 +21,11 @@ it("respeta no notificar y la ausencia de datos de contacto", async () => {
   expect(await notificarFactura(input, false)).toBe("omitido");
   expect(await notificarFactura({ ...input, destinatario: "" })).toBe("sin_correo");
   expect(enviar).not.toHaveBeenCalled();
+});
+
+it("distingue los registros anteriores sin entrega por canal de los envíos confirmados", async () => {
+  enviar.mockResolvedValueOnce({ canal: "email", estado: "enviando", entregas: [] });
+  expect(await notificarFactura(input)).toBe("sin_confirmar");
+  enviar.mockResolvedValueOnce({ canal: "email", estado: "enviada", providerId: "aceptado", entregas: [] });
+  expect(await notificarFactura(input)).toBe("enviado");
 });
