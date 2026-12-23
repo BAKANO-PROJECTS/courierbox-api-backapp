@@ -64,9 +64,6 @@ export function clienteContifico(c: ClienteFactura) {
       ruc: RUC_CONSUMIDOR_FINAL,
       razon_social: "Consumidor Final",
       tipo: "N",
-      telefonos: "",
-      direccion: "",
-      email: "",
       es_extranjero: false,
     };
   }
