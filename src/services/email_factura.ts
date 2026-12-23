@@ -127,10 +127,10 @@ export async function sendFacturaEmitida(params: {
       `,
     });
     if (response.error) return { success: false, error: response.error.message };
-    console.log(`[email] factura ${params.numeroFactura} sent to ${params.to}`);
+    console.log("[email] factura aceptada por el proveedor");
     return { success: true, providerId: response.data?.id };
   } catch (err) {
-    console.error("[email] failed to send factura:", err);
+    console.error("[email] envío de factura no confirmado");
     return { success: false, error: emailError(err) };
   }
 }
