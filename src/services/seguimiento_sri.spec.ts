@@ -52,3 +52,29 @@ it("una consulta incompleta no degrada una factura ya autorizada", async () => {
   expect(await revisarSri(f)).toBeNull();
   expect(f.estadoSri).toBe("autorizado");
 });
+
+it("muestra el resultado si el cron confirmó la firma mientras se consultaba", async () => {
+  const { sincronizarFacturaSri } = await import("./facturacion_seguimiento");
+  const f = { ...factura(), estadoSri: "firmado", sriRevisadoEn: new Date(1) };
+  m.findById.mockResolvedValueOnce(f).mockResolvedValueOnce({
+    ...f, estadoSri: "autorizado", sriRevisadoEn: new Date(2), pdfUrl: "https://example.org/ride",
+  });
+  m.consultarDocumento.mockResolvedValue({ id: "abc", estadoSri: "firmado" });
+  m.updateOne.mockResolvedValue({ matchedCount: 0 });
+  expect(await sincronizarFacturaSri("655000000000000000000001")).toMatchObject({
+    exito: true, factura: { estadoSri: "autorizado", pdfUrl: "https://example.org/ride" },
+  });
+  expect(m.enviarSri).not.toHaveBeenCalled();
+});
+
+it("actualiza Firmado, Enviado y Autorizado en el mismo documento sin afectar el cobro", async () => {
+  const f = factura();
+  f.estadoSri = "firmado";
+  m.updateOne.mockResolvedValue({ matchedCount: 1 });
+  m.consultarDocumento.mockResolvedValueOnce({ id: "abc", estadoSri: "enviado" })
+    .mockResolvedValueOnce({ id: "abc", estadoSri: "autorizado", autorizacion: "1".repeat(49) });
+  expect(await revisarSri(f)).toBe("enviado");
+  expect(await revisarSri(f)).toBe("autorizado");
+  expect(f).toMatchObject({ estado: "pagada", autorizadaEn: expect.any(Date), autorizacionSri: "1".repeat(49) });
+  expect(m.enviarSri).not.toHaveBeenCalled();
+});
