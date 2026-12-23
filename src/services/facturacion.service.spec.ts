@@ -184,6 +184,14 @@ describe("facturarPaquetes", () => {
   });
 
   /** Antes se guardaba una factura TEMP-… y los paquetes quedaban "facturados" aunque Contifico fallara. */
+  it("una emisión simulada nunca bloquea las cajas ni produce correo", async () => {
+    mocks.emitirFactura.mockResolvedValue({ exito: true, estadoSri: "simulado", id: "", numero: "SIM-1" });
+    expect(await facturarPaquetes([String(paquetes[0]._id)])).toMatchObject({ exito: false });
+    expect(mocks.facturasCreate).not.toHaveBeenCalled();
+    expect(mocks.paquetesUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.createAndSendNotification).not.toHaveBeenCalled();
+  });
+
   it("si Contifico rechaza, no guarda factura ni marca paquetes", async () => {
     mocks.emitirFactura.mockResolvedValue({ exito: false, error: "cedula inválida" });
 
