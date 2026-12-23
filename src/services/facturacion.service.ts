@@ -136,6 +136,7 @@ export async function facturarPaquetes(
       email: datos.email,
     },
     paquetes: paqueteIds,
+    cargos: items.map((item, i) => ({ ...item, paqueteId: String(paquetes[i]._id), nombre: "Tarifa de agencia" })),
     pesoTotalLb: pesoTotal,
     totalFlete,
     totalArancel,
