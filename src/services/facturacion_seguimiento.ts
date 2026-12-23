@@ -34,7 +34,7 @@ export function resumenFactura(f: any, clienteNombre: string): FacturaEmitida {
 export async function revisarSri(factura: IFactura) {
   const filtro = {
     _id: factura._id, contificoId: factura.contificoId, estadoSri: factura.estadoSri,
-    sriRevisadoEn: factura.sriRevisadoEn ?? null, estado: { $ne: "anulada" as const },
+    sriRevisadoEn: factura.sriRevisadoEn ?? null, estado: { $nin: ["anulada", "cancelada"] as EstadoFactura[] },
   };
   const ahora = new Date();
   try {
@@ -61,14 +61,21 @@ export async function revisarSri(factura: IFactura) {
 
 export async function sincronizarFacturaSri(facturaId: string): Promise<{ exito: true; factura: FacturaEmitida } | { exito: false; error: string }> {
   if (!mongoose.isValidObjectId(facturaId)) return { exito: false, error: "Factura inválida" };
-  const factura = await models.facturas.findById(facturaId);
+  let factura = await models.facturas.findById(facturaId);
   if (!factura) return { exito: false, error: "Factura no encontrada" };
   if (!factura.contificoId || factura.estado === "anulada" || factura.estado === "cancelada" || factura.estadoSri === "simulado") {
     return { exito: false, error: "Factura sin documento activo en Contífico." };
   }
   const incompleta = !factura.pdfUrl || !factura.xmlUrl || !factura.autorizacionSri;
   if ((factura.estadoSri !== "autorizado" || incompleta) && !await revisarSri(factura)) {
-    return { exito: false, error: "No se pudo confirmar el estado del SRI. Actualiza el historial e intenta de nuevo." };
+    // Si ganó el cron u otro operador, mostrar la revisión guardada. No reintentar la emisión.
+    const vigente = await models.facturas.findById(facturaId);
+    if (!vigente || vigente.contificoId !== factura.contificoId || ["anulada", "cancelada"].includes(vigente.estado)
+        || (vigente.estadoSri === factura.estadoSri && vigente.pdfUrl === factura.pdfUrl
+            && vigente.xmlUrl === factura.xmlUrl && vigente.autorizacionSri === factura.autorizacionSri)) {
+      return { exito: false, error: "No se pudo confirmar el estado del SRI. Actualiza el historial e intenta de nuevo." };
+    }
+    factura = vigente;
   }
   const cliente = await models.masterClientes.findById(factura.masterClienteId).select("nombreOficial").lean();
   return { exito: true, factura: resumenFactura(factura, String(cliente?.nombreOficial ?? "")) };
@@ -77,7 +84,17 @@ export async function sincronizarFacturaSri(facturaId: string): Promise<{ exito:
 export async function seguimientoSri() {
   const activas = { estado: { $nin: ["anulada", "cancelada"] as const }, contificoId: { $type: "string" as const, $ne: "" } };
   const desde = (minutos: number) => new Date(Date.now() - minutos * 60000);
-  const pendientes = await models.facturas.find({
+  // Reservar espacio en cada ciclo para las firmas, incluso si hay muchos adjuntos por recuperar.
+  const firmadas = await models.facturas.find({
+    ...activas, estadoSri: { $in: ["firmado", "enviado"] },
+    $or: [
+      { sriRevisadoEn: null },
+      { sriRevisadoEn: { $lt: desde(1) }, createdAt: { $gte: desde(60) } },
+      { sriRevisadoEn: { $lt: desde(10) }, createdAt: { $gte: desde(1440) } },
+      { sriRevisadoEn: { $lt: desde(60) } },
+    ],
+  }).sort({ sriRevisadoEn: 1 }).limit(15);
+  const otras = await models.facturas.find({
     ...activas,
     $or: [
       {
@@ -92,16 +109,26 @@ export async function seguimientoSri() {
           ] },
         ],
       },
-      { sriRevisadoEn: null, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error", "rechazado"] } },
-      { sriRevisadoEn: { $lt: desde(1) }, createdAt: { $gte: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
-      { sriRevisadoEn: { $lt: desde(60) }, estadoSri: { $in: ["sin_enviar", "firmado", "enviado", "error"] } },
+      { sriRevisadoEn: null, estadoSri: { $in: ["sin_enviar", "error", "rechazado"] } },
+      { sriRevisadoEn: { $lt: desde(1) }, createdAt: { $gte: desde(60) }, estadoSri: { $in: ["sin_enviar", "error"] } },
+      { sriRevisadoEn: { $lt: desde(60) }, estadoSri: { $in: ["sin_enviar", "error"] } },
       { sriRevisadoEn: { $lt: desde(1440) }, estadoSri: "rechazado" },
     ],
-  }).sort({ sriRevisadoEn: 1 }).limit(20);
+  }).sort({ sriRevisadoEn: 1 }).limit(20 - firmadas.length);
+  const pendientes = [...firmadas, ...otras];
   const resultados: (EstadoSri | null)[] = [];
   for (let i = 0; i < pendientes.length; i += 4) {
     resultados.push(...await Promise.all(pendientes.slice(i, i + 4).map(revisarSri)));
   }
+  // Incluye las anteriores a 30 días y las que carecen de un ID para consultar.
+  const enProceso = await models.facturas.aggregate([
+    { $match: { estado: { $nin: ["anulada", "cancelada"] }, estadoSri: { $in: ["firmado", "enviado", "sin_enviar", "error", "rechazado"] } } },
+    { $group: {
+      _id: "$estadoSri", total: { $sum: 1 },
+      sinId: { $sum: { $cond: [{ $gt: ["$contificoId", ""] }, 0, 1] } },
+      masDeUnaHora: { $sum: { $cond: [{ $lt: ["$createdAt", desde(60)] }, 1, 0] } },
+    } },
+  ]);
   const estados = await models.facturas.aggregate([
     { $match: { estado: { $nin: ["anulada", "cancelada"] }, createdAt: { $gte: desde(30 * 1440) } } },
     { $group: { _id: "$estadoSri", total: { $sum: 1 },
@@ -116,10 +143,13 @@ export async function seguimientoSri() {
     { $match: { evento: "factura_emitida", createdAt: { $gte: desde(30 * 1440) } } },
     { $unwind: { path: "$entregas", preserveNullAndEmptyArrays: true } },
     { $match: { "entregas.canal": { $in: ["email", null] } } },
-    { $group: { _id: { $ifNull: ["$entregas.estado", "sin_confirmar"] }, total: { $sum: 1 } } },
+    { $group: { _id: { $ifNull: ["$entregas.estado", { $cond: [
+      { $and: [{ $eq: ["$canal", "email"] }, { $eq: ["$estado", "enviada"] }, { $gt: ["$providerId", ""] }] },
+      "enviada", "sin_confirmar",
+    ] }] }, total: { $sum: 1 } } },
   ]);
   logger.info("[sri] seguimiento", {
-    correos,
+    enProceso, correos,
     consultadas: resultados.length, autorizadas: resultados.filter(x => x === "autorizado").length,
     sinConfirmar: resultados.filter(x => !x).length, ultimos30Dias: estados,
   });
