@@ -1,3 +1,4 @@
+import { numeroRecepcion } from "./numero_recepcion";
 import * as XLSX from "xlsx";
 import mongoose from "mongoose";
 import { models } from "../models/index";
@@ -455,7 +456,7 @@ const ESTADOS_CERRADOS = new Set(["facturado", "pagado", "despachado"]);
 
 export async function procesarIngresoCarga(
   buffer: Buffer,
-  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones }
+  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones; recepcionNumero?: string }
 ): Promise<ResultadoIngreso> {
   const { filas, errores } = leerIngresoCarga(buffer);
   return procesarFilasIngreso(filas, errores, opciones);
@@ -535,7 +536,7 @@ export function filasDesdeManual(entrada: unknown): { filas: FilaIngreso[]; erro
 
 export async function procesarIngresoManual(
   entrada: unknown,
-  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones }
+  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones; recepcionNumero?: string }
 ): Promise<ResultadoIngreso> {
   const { filas, errores } = filasDesdeManual(entrada);
   return procesarFilasIngreso(filas, errores, opciones);
@@ -544,8 +545,10 @@ export async function procesarIngresoManual(
 async function procesarFilasIngreso(
   filas: FilaIngreso[],
   errores: string[],
-  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones }
+  opciones: { aplicar: boolean; origenNota?: string; decisiones?: Decisiones; recepcionNumero?: string }
 ): Promise<ResultadoIngreso> {
+  const numero = numeroRecepcion(opciones.recepcionNumero);
+  const fecha = new Date();
   const resolutor = await cargarResolutor();
   const decisiones = opciones.decisiones ?? {};
 
@@ -583,6 +586,18 @@ async function procesarFilasIngreso(
     };
 
     try {
+      const existente = await models.paquetes.findOne({ wr: fila.wr }).select("_id estado facturaId recepcionNumero").lean();
+      const conflicto = numero && existente?.recepcionNumero && existente.recepcionNumero !== numero;
+      if (existente && (conflicto || existente.facturaId || ESTADOS_CERRADOS.has(existente.estado) || existente.estado === "anulado")) {
+        base.accion = "omitido";
+        base.detalle = conflicto
+          ? `Ya pertenece a la recepción ${existente.recepcionNumero}; no se modifica.`
+          : `Ya está ${existente.estado}; no se modifica.`;
+        if (conflicto) resultado.errores.push(`${fila.wr}: ${base.detalle}`);
+        resultado.omitidos++;
+        resultado.filas.push(base);
+        continue;
+      }
       // Lo que el operador decidió en la previsualización manda sobre el emparejamiento.
       const decision = decisiones[fila.wr];
       let res: Resolucion;
@@ -661,20 +676,10 @@ async function procesarFilasIngreso(
         }
       }
 
-      const existente = (await models.paquetes.findOne({ wr: fila.wr }).select("_id estado").lean()) as
-        | { _id: mongoose.Types.ObjectId; estado: EstadoPaquete }
-        | null;
-
-      if (existente && ESTADOS_CERRADOS.has(existente.estado)) {
-        base.accion = "omitido";
-        base.detalle = `Ya está ${existente.estado}; no se modifica.`;
-        resultado.omitidos++;
-        resultado.filas.push(base);
-        continue;
-      }
-
       const masterClienteId = cliente?.id ? new mongoose.Types.ObjectId(cliente.id) : null;
+      const asignar = numero && !existente?.recepcionNumero;
       const doc = {
+        ...(asignar ? { recepcionNumero: numero, recepcionFecha: fecha } : {}),
         wr: fila.wr,
         mg: fila.mg,
         trackingOriginal: fila.tracking,
@@ -696,19 +701,22 @@ async function procesarFilasIngreso(
         estado: (masterClienteId ? "importado" : "pendiente_validacion") as EstadoPaquete,
       };
 
-      base.paquete = existente ? "actualizado" : "nuevo";
-      if (existente) resultado.paquetesActualizados++;
-      else resultado.paquetesNuevos++;
-
       if (opciones.aplicar) {
         if (existente) {
-          await models.paquetes.updateOne({ _id: existente._id }, { $set: doc });
+          const cambio = await models.paquetes.updateOne({
+            _id: existente._id, estado: existente.estado, facturaId: null,
+            ...(asignar ? { recepcionNumero: null } : {}),
+          }, { $set: doc });
+          if (cambio.matchedCount === 0) throw new Error("La caja cambió durante el ingreso. Vuelve a revisarla.");
           base.paqueteId = String(existente._id);
         } else {
           const creado = await models.paquetes.create({ ...doc, facturaId: null });
           base.paqueteId = String(creado._id);
         }
       }
+      base.paquete = existente ? "actualizado" : "nuevo";
+      if (existente) resultado.paquetesActualizados++;
+      else resultado.paquetesNuevos++;
     } catch (err: any) {
       const msg = `Fila ${fila.fila} (${fila.wr}): ${err?.message ?? err}`;
       logger.error(`[ingreso-carga] ${msg}`);
