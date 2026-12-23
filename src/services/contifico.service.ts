@@ -112,10 +112,15 @@ export function mapearEstadoSri(estado: string): EstadoSri {
 /** Lee el documento y su estado en el SRI, y los deja en nuestra forma. */
 export async function consultarDocumento(id: string): Promise<DocumentoContifico> {
   const [doc, estado] = await Promise.all([
-    http.get(`/documento/${id}/`, { headers: headers() }),
+    // El RIDE puede tardar más que el estado. Exigir entonces el ID devuelto por /estado/.
+    http.get(`/documento/${id}/`, { headers: headers(), timeout: 10000 }).catch(() => null),
     http.get(`/documento/${id}/estado/`, { headers: headers() }),
   ]);
-  const d = doc.data ?? {};
+  const d = doc?.data ?? {};
+  const idEstado = String(estado.data?.documento_id ?? "");
+  if ((idEstado && idEstado !== id) || (d.id && String(d.id) !== id) || (!d.id && idEstado !== id)) {
+    throw new Error("Contífico no confirmó la identidad del documento");
+  }
   const estadoTexto = String(estado.data?.estado ?? "");
   return {
     id: String(d.id ?? id),
