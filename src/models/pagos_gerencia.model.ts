@@ -178,7 +178,14 @@ export interface IGastoOperativo {
   valor: number;
 }
 
+export const RUBROS_RESULTADOS = [
+  "ingresos.courier", "ingresos.ventas", "ingresos.gestiones",
+  "costos.courier", "costos.envios", "costos.productos", "costos.gestiones",
+];
+
 export interface IEstadoResultados extends Document {
+  /** Si falta, los importes históricos mayores que cero siguen siendo manuales. */
+  manuales?: string[];
   /** YYYY-MM */
   mes: string;
   ingresos: { courier: number; gestiones: number; ventas: number };
@@ -202,6 +209,7 @@ const cifra = { type: Number, default: 0, min: 0 };
 const estadoSchema = new Schema<IEstadoResultados>(
   {
     mes: { type: String, required: true, unique: true },
+    manuales: { type: [String], enum: RUBROS_RESULTADOS, default: undefined },
     ingresos: { courier: cifra, gestiones: cifra, ventas: cifra },
     costos: { courier: cifra, envios: cifra, gestiones: cifra, productos: cifra },
     comisiones: {
