@@ -1,6 +1,6 @@
+import { falla, redondear, texto, dinero } from "./validacion_gerencia";
 import mongoose from "mongoose";
 import {
-  EstadoResultados,
   Obligacion,
   RolPago,
   TIPOS_GASTO,
@@ -15,24 +15,6 @@ import {
 const MES = /^\d{4}-\d{2}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const PERIODO = /^\d{4}-\d{2}(-Q[12])?$/;
-
-const falla = (mensaje: string, status = 400) => Object.assign(new Error(mensaje), { status });
-const redondear = (n: number) => Math.round(n * 100) / 100;
-
-function texto(v: unknown, campo: string, max = 200) {
-  if (v === undefined || v === null) return "";
-  if (typeof v !== "string") throw falla(`${campo} inválido`);
-  const t = v.trim();
-  if (t.length > max) throw falla(`${campo} es demasiado largo`);
-  return t;
-}
-
-function dinero(v: unknown, campo: string) {
-  if (v === undefined || v === null || v === "") return 0;
-  const n = typeof v === "string" ? Number(v.replace(",", ".")) : Number(v);
-  if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw falla(`${campo} inválido`);
-  return redondear(n);
-}
 
 function buscarId(id: string) {
   if (!mongoose.isValidObjectId(id)) throw falla("No encontrado", 404);
@@ -274,56 +256,4 @@ export async function eliminarRol(id: string) {
   await RolPago.findByIdAndDelete(buscarId(id));
 }
 
-// ——— Estado de resultados ———
-
-/** Las filas de gastos del Excel de Oscar; un mes nuevo arranca con estas en 0. */
-export const GASTOS_BASE = [
-  "Administración", "Supervisor", "Jefe de bodega", "Asistente de bodega", "Asesor comercial", "Vendedor 2",
-  "Asistente de gerencia", "Redes sociales / RRSS", "Alquiler", "Dominio", "Internet móvil", "Internet fijo",
-  "Luz", "Agua", "Contador", "IESS", "Pauta / Ads", "Amazon Prime", "Insumos", "Combustible", "Mantenimiento",
-];
-
-const LINEAS_COMISION = ["courier", "gestiones", "ventas"] as const;
-
-function comisiones(v: unknown, campo: string) {
-  if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) || v.length > 100) throw falla(`${campo} inválido`);
-  return v.map((c: any) => ({ asesor: texto(c?.asesor, "Asesor", 120), valor: dinero(c?.valor, `Comisión de ${campo}`) }));
-}
-
-export async function leerEstado(mes: string) {
-  if (!MES.test(mes)) throw falla("Mes inválido");
-  const doc = await EstadoResultados.findOne({ mes }).lean();
-  if (doc) return doc;
-  return {
-    mes,
-    ingresos: { courier: 0, gestiones: 0, ventas: 0 },
-    costos: { courier: 0, envios: 0, gestiones: 0, productos: 0 },
-    comisiones: { courier: [], gestiones: [], ventas: [] },
-    gastos: GASTOS_BASE.map((concepto) => ({ concepto, valor: 0 })),
-    nuevo: true,
-  };
-}
-
-export async function guardarEstado(mes: string, body: Record<string, any>) {
-  if (!MES.test(mes)) throw falla("Mes inválido");
-  const i = body.ingresos ?? {};
-  const c = body.costos ?? {};
-  const k = body.comisiones ?? {};
-  if (!Array.isArray(body.gastos ?? []) || (body.gastos ?? []).length > 100) throw falla("Gastos inválidos");
-  const datos = {
-    mes,
-    ingresos: { courier: dinero(i.courier, "Courier"), gestiones: dinero(i.gestiones, "Gestiones"), ventas: dinero(i.ventas, "Ventas") },
-    costos: {
-      courier: dinero(c.courier, "Costo courier"),
-      envios: dinero(c.envios, "Envíos"),
-      gestiones: dinero(c.gestiones, "Costo gestiones"),
-      productos: dinero(c.productos, "Costo productos"),
-    },
-    comisiones: Object.fromEntries(LINEAS_COMISION.map((l) => [l, comisiones(k[l], l)])),
-    gastos: (body.gastos ?? [])
-      .map((g: any) => ({ concepto: texto(g?.concepto, "Concepto", 120), valor: dinero(g?.valor, "Gasto") }))
-      .filter((g: { concepto: string }) => g.concepto),
-  };
-  return EstadoResultados.findOneAndUpdate({ mes }, datos, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }).lean();
-}
+export { leerEstado, guardarEstado, GASTOS_BASE } from "./estado_resultados.service";
