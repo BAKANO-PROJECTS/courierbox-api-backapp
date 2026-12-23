@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { models } from "../models/index";
 import { contificoService, type EmisionResult } from "./contifico.service";
 import { enviarWebhookFactura } from "./ghl-webhook.service";
-import { createAndSendNotification } from "./notification.service";
+import { notificarFactura } from "./correo_factura";
 import { logger } from "../utils/logger";
 import { env } from "../config/env";
 import type { EstadoFactura, EstadoSri, IFactura } from "../models/factura.model";
@@ -116,6 +116,7 @@ export async function facturarPaquetes(
     descripcion,
   });
 
+  if (emision.exito && emision.estadoSri === "simulado") return { exito: false, error: "Contifico no está configurado para emitir." };
   if (!emision.exito) {
     return { exito: false, error: `Contifico rechazó la factura: ${emision.error}` };
   }
@@ -167,30 +168,28 @@ export async function facturarPaquetes(
 
   // The real channel: the shared ledger, so the invoice reaches the client by
   // email and leaves a ready-to-send WhatsApp message like every other event.
-  if (datos.email || datos.telefono) {
-    createAndSendNotification({
-      evento: "factura_emitida",
-      destinatario: datos.email,
-      destinatarioTelefono: datos.telefono,
-      destinatarioNombre: datos.nombreOficial,
-      operacionTipo: "factura",
-      operacionId: factura._id.toString(),
-      payload: {
-        to: datos.email,
-        clienteNombre: datos.nombreOficial,
-        numeroFactura: factura.numeroFactura,
-        codigoCasillero: datos.codigoCasillero,
-        pesoTotalLb: pesoTotal,
-        totalFlete,
-        totalArancel,
-        totalIva,
-        totalGeneral: factura.totalGeneral,
-        pdfUrl: factura.pdfUrl,
-        paquetes: paquetes.map(pedidoFactura),
-        portalUrl: `${env.FRONTEND_ORIGIN[0] ?? "https://courierboxlogistics.com"}/pagos`,
-      },
-    }).catch((err) => logger.error("[facturacion] notificación error:", err));
-  }
+  const estadoCorreo = await notificarFactura({
+    evento: "factura_emitida",
+    destinatario: datos.email,
+    destinatarioTelefono: datos.telefono,
+    destinatarioNombre: datos.nombreOficial,
+    operacionTipo: "factura",
+    operacionId: factura._id.toString(),
+    payload: {
+      to: datos.email,
+      clienteNombre: datos.nombreOficial,
+      numeroFactura: factura.numeroFactura,
+      codigoCasillero: datos.codigoCasillero,
+      pesoTotalLb: pesoTotal,
+      totalFlete,
+      totalArancel,
+      totalIva,
+      totalGeneral: factura.totalGeneral,
+      pdfUrl: factura.pdfUrl,
+      paquetes: paquetes.map(pedidoFactura),
+      portalUrl: `${env.FRONTEND_ORIGIN[0] ?? "https://courierboxlogistics.com"}/pagos`,
+    },
+  });
 
-  return { exito: true, factura: resumenFactura(factura, datos.nombreOficial) };
+  return { exito: true, factura: { ...resumenFactura(factura, datos.nombreOficial), estadoCorreo } };
 }
