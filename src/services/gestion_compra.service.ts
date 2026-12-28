@@ -69,6 +69,7 @@ export async function createGestionCompra(input: CreateGestionCompraInput) {
     fechaLimiteCompra: input.fechaLimiteCompra ? new Date(input.fechaLimiteCompra) : undefined,
     productos: input.productos ?? [],
     valorTotal: input.valorTotal,
+    cobrarValorTotal: true,
     valorReserva: input.valorReserva,
     reservaConfirmada: input.reservaConfirmada === true && input.valorReserva > 0,
     valorPagado: 0,
@@ -140,12 +141,12 @@ export async function updateGestion(
     if (input.estado !== undefined) allowed.estado = input.estado;
   }
 
-  const existing = await models.gestionesCompra.findById(id).select("tipoServicio valorTotal costoVenta valorReserva valorPagado").lean();
+  const existing = await models.gestionesCompra.findById(id).select("tipoServicio valorTotal cobrarValorTotal costoVenta valorReserva valorPagado").lean();
   if (!existing) return null;
   const resultingTotal = baseVenta({ ...existing, ...allowed });
   const resultingReservation = Number(allowed.valorReserva ?? existing.valorReserva);
   if (resultingReservation < 0 || round2(resultingReservation + Number(existing.valorPagado || 0)) > resultingTotal && [allowed.valorReserva, allowed.costoVenta, allowed.valorTotal].some(v => v !== undefined)) {
-    throw new Error("Revisa la reserva y los abonos frente al costo de venta");
+    throw new Error(`Revisa la reserva y los abonos. El importe a cobrar es $${resultingTotal.toFixed(2)}`);
   }
 
   // Remove undefined fields
