@@ -41,6 +41,24 @@ describe("createGestion — la comisión que se guarda", () => {
 
   const comisionGuardada = () => mocks.createGestionCompra.mock.calls[0][0].valorComision;
 
+  it.each([70, 77.51])("admite una reserva de $%s entre el costo y el precio final", async (valorReserva) => {
+    const res = makeRes();
+    await createGestion(makeReq("admin", {
+      ...cuerpoBase, valorTotal: 77.51, costoVenta: 65.85, valorReserva, valorComision: 0,
+    }), res as any, vi.fn());
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(mocks.createGestionCompra).toHaveBeenCalledWith(expect.objectContaining({ valorReserva }));
+  });
+
+  it("rechaza una reserva mayor al precio final aunque el costo sea más alto", async () => {
+    const res = makeRes();
+    await createGestion(makeReq("admin", {
+      ...cuerpoBase, valorTotal: 77.51, costoVenta: 90, valorReserva: 77.52, valorComision: 0,
+    }), res as any, vi.fn());
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mocks.createGestionCompra).not.toHaveBeenCalled();
+  });
+
   it("aplica la regla cuando existe, aunque el asesor escriba otra cosa", async () => {
     mocks.calcularComisionPreview.mockResolvedValue({ valorComision: 15, feeConfigNombre: "Regla", calculada: true });
 

@@ -1,6 +1,5 @@
 import * as GestionCompraService from "../services/gestion_compra.service.js";
 import type { Request, Response, NextFunction } from "express";
-import { baseVenta } from "../services/gestion_saldo.js";
 import { models } from "../models/index.js";
 import { getObjectIdString, ADMIN_ROLES, withoutFinancials, resolveUserIdentity, getRole } from "./gestion_permisos.js";
 
@@ -54,10 +53,10 @@ export async function createGestion(req: Request, res: Response, next: NextFunct
     const valorTotal = Number(body.valorTotal);
     const valorReserva = Number(body.valorReserva ?? 0);
     const costoVenta = ADMIN_ROLES.includes(role) ? Number(body.costoVenta ?? 0) : 0;
-    if (!Number.isFinite(costoVenta) || costoVenta < 0 || valorReserva > baseVenta({ costoVenta, valorTotal, tipoServicio: body.serviceType ?? body.tipoServicio })) {
-      return res.status(400).json({ error: "Verifica el costo de venta y la reserva" });
+    if (!Number.isFinite(costoVenta) || costoVenta < 0) {
+      return res.status(400).json({ error: "Verifica el costo de venta" });
     }
-    if (!Number.isFinite(valorTotal) || valorTotal < 0 || !Number.isFinite(valorReserva) || valorReserva < 0) {
+    if (!Number.isFinite(valorTotal) || valorTotal < 0 || !Number.isFinite(valorReserva) || valorReserva < 0 || valorReserva > valorTotal) {
       res.status(400).json({ error: "La reserva debe estar entre cero y el valor total" });
       return;
     }

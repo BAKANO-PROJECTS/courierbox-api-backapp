@@ -197,7 +197,7 @@ export async function registrarAbono(
  * one code path decides what a payment does to a gestión.
  */
 export async function confirmarPago(id: string, monto: number, userId: string, userName: string) {
-  const gestion = await models.gestionesCompra.findById(id).select("tipoServicio costoVenta valorTotal valorReserva valorPagado").lean();
+  const gestion = await models.gestionesCompra.findById(id).select("tipoServicio costoVenta valorTotal cobrarValorTotal valorReserva valorPagado").lean();
   if (!gestion) return null;
   const saldo = saldoGestion(gestion);
   const importe = Number.isFinite(monto) && monto > 0 ? monto : saldo;

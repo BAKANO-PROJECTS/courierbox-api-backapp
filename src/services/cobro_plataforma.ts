@@ -35,7 +35,7 @@ export async function cuentasDePlataforma(): Promise<CuentaPlataforma[]> {
       .limit(500)
       .lean(),
     models.gestionesCompra
-      .find({ estado: { $in: ["activa", "completado"] }, estadoPago: { $nin: ["confirmado", "reembolsado"] } }, { contactoId: 1, asesorId: 1, valorTotal: 1, tipoServicio: 1, costoVenta: 1, valorReserva: 1, valorPagado: 1, paginaCompra: 1, createdAt: 1 })
+      .find({ estado: { $in: ["activa", "completado"] }, estadoPago: { $nin: ["confirmado", "reembolsado"] } }, { contactoId: 1, asesorId: 1, valorTotal: 1, cobrarValorTotal: 1, tipoServicio: 1, costoVenta: 1, valorReserva: 1, valorPagado: 1, paginaCompra: 1, createdAt: 1 })
       .populate("contactoId", "nombre")
       .populate("asesorId", "name")
       .sort({ createdAt: -1 })

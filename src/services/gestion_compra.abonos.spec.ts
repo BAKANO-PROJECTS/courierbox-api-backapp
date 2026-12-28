@@ -233,6 +233,13 @@ describe("confirmarPago", () => {
 });
 
 describe("la reserva cuenta como pagada", () => {
+  it("cobra solo el saldo del precio pactado en gestiones nuevas", async () => {
+    const gestion = { ...BASE, cobrarValorTotal: true, valorTotal: 77.51, costoVenta: 65.85, valorReserva: 70 };
+    mockGestion(gestion);
+    mockUpdateResult({ ...gestion, valorPagado: 7.51, estadoPago: "confirmado" });
+    await confirmarPago("g1", 0, "u1", "Oscar");
+    expect(mocks.findOneAndUpdate.mock.calls[0][1].$set).toMatchObject({ valorPagado: 7.51, estadoPago: "confirmado" });
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.postFinancialMovement.mockResolvedValue({});

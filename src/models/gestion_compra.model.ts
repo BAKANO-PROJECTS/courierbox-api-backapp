@@ -69,6 +69,7 @@ export interface IGestionCompra extends Document {
 
   // Financials — solo admin puede editar post-creación
   valorTotal: number;
+  cobrarValorTotal?: boolean;
   valorReserva: number;
   valorPagado: number;
   abonos: IGestionAbono[];
@@ -163,6 +164,7 @@ const GestionCompraSchema = new Schema<IGestionCompra>(
     productos: { type: [GestionProductoSchema], default: [] },
 
     valorTotal: { type: Number, required: true, min: 0 },
+    cobrarValorTotal: { type: Boolean },
     valorReserva: { type: Number, required: true, min: 0, default: 0 },
     valorPagado: { type: Number, required: true, min: 0, default: 0 },
     abonos: { type: [AbonoSchema], default: [] },
