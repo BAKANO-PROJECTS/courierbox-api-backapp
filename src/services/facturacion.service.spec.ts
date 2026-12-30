@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   paquetesFind: vi.fn(),
@@ -141,6 +141,10 @@ describe("completarDatosCliente", () => {
     expect(r).toMatchObject({ exito: true, cliente: { cedulaRuc: "0954227641" } });
   });
 });
+
+// Los casos heredados usan el flujo previo a la selección obligatoria de enero.
+beforeEach(() => vi.setSystemTime(new Date("2026-12-30T17:00:00Z")));
+afterEach(() => vi.useRealTimers());
 
 describe("facturarPaquetes", () => {
   const clienteId = new mongoose.Types.ObjectId();

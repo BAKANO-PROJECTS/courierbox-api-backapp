@@ -41,7 +41,7 @@ export function resolverCargos(raw: unknown, paquetes: { _id: unknown }[], items
       paqueteId: c.paqueteId, nombre: c.nombre.trim(), pesoLb: c.pesoLb,
       fleteLb: c.fleteLb, arancelLb: c.arancelLb,
       ...datosEnvio(c),
-      ...("cantidad" in c && c.cantidad !== undefined && { cantidad: Number(c.cantidad) }),
+      ...("servicio" in c && typeof c.servicio === "string" && c.servicio.length > 0 && "cantidad" in c && c.cantidad !== undefined && { cantidad: Number(c.cantidad) }),
     });
   }
   const cargos: Cargo[] = [];

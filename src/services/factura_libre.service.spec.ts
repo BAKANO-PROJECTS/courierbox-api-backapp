@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   clientesFindById: vi.fn(),
@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
 vi.mock("../models/index", () => ({
   models: {
     masterClientes: { findById: m.clientesFindById },
+    users: { findOne: () => ({ select: () => ({ lean: async () => ({ _id: CLIENTE_ID, name: "Ronny" }) }) }) },
+    configuraciones: { findOne: () => ({ lean: async () => null }) },
     facturas: { create: m.facturasCreate },
     paquetes: { updateMany: m.paquetesUpdateMany, find: m.paquetesFind },
   },
@@ -173,6 +175,10 @@ describe("factura libre — vencimiento", () => {
   });
 });
 
+// Los casos heredados usan el flujo previo a la selección obligatoria de enero.
+beforeEach(() => vi.setSystemTime(new Date("2026-12-30T17:00:00Z")));
+afterEach(() => vi.useRealTimers());
+
 describe("facturarLibre", () => {
   const cliente = { _id: CLIENTE_ID, nombreOficial: "Diego Reyes", cedulaRuc: "0954227641", email: "d@x.com", telefono: "0995254965", direccion: "Guayaquil", codigoCasillero: "CB100" };
 
@@ -264,6 +270,24 @@ describe("facturarLibre", () => {
     expect(descripcion).not.toMatch(/vence|vencimiento/i);
     expect(m.facturasCreate.mock.calls[0][0].fechaVencimiento).toBeInstanceOf(Date);
     expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({ pesoTotalLb: 2, totalGeneral: 34.34, cargos: [...cargos].reverse() });
+  });
+
+  it("en enero bloquea bajo costo y registra la excepción autorizada en la factura", async () => {
+    vi.setSystemTime(new Date("2027-01-03T15:00:00Z"));
+    m.clientesFindById.mockReturnValue({ lean: async () => ({ ...cliente, asesorId: CLIENTE_ID }) });
+    const entrada = {
+      clienteId: CLIENTE_ID, asesorId: CLIENTE_ID,
+      lineas: [{ ...servicio, tipo: "courier", servicio: "estandar", cantidad: 10, precioUnitario: 5.5 }],
+    };
+    expect(await previewLibre(entrada)).toMatchObject({ exito: false, requiereAutorizacion: true });
+    expect(await facturarLibre({ ...entrada, motivoAutorizacion: "Prueba", usuario: { role: "bodega", id: CLIENTE_ID } })).toMatchObject({ exito: false });
+    expect(m.emitirFactura).not.toHaveBeenCalled();
+    const autorizada = { ...entrada, motivoAutorizacion: "Excepción aprobada", usuario: { role: "gerencia", id: CLIENTE_ID } };
+    expect(await facturarLibre(autorizada)).toMatchObject({ exito: true });
+    expect(m.facturasCreate.mock.calls[0][0]).toMatchObject({
+      asesorId: CLIENTE_ID, autorizacionEnvio: { autorizadoPor: CLIENTE_ID, motivo: "Excepción aprobada" },
+      comisionesEnvio: [{ tarifa: 5.5, margen: -1, comision: 0, zona: "roja" }],
+    });
   });
 
   it("rechaza warehouses de otro cliente", async () => {
