@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { calcularEnvio, inicial, prepararEnvios } from "./comisiones_envio";
+import { calcularEnvio, comisionActiva, inicial, prepararEnvios } from "./comisiones_envio";
+import { models } from "../models";
 import { agruparComisiones, revertirEnvio } from "./reporte_comisiones_envio";
 import { lineasParaContifico } from "./factura_libre.service";
 
@@ -7,7 +8,7 @@ const asesorId = "64b000000000000000000012";
 const asesor = { _id: asesorId, name: "Ronny" };
 const cliente = { _id: "64b000000000000000000010", asesorId };
 vi.mock("../models", () => ({ models: {
-  users: { findOne: () => ({ select: () => ({ lean: async () => asesor }) }) },
+  users: { findOne: vi.fn(() => ({ select: () => ({ lean: async () => asesor }) })) },
   configuraciones: { findOne: () => ({ lean: async () => null }) },
 } }));
 
@@ -28,6 +29,12 @@ describe("comisiones de envíos", () => {
   });
 
   const cargo = { nombre: "Courier", paqueteId: "p1", pesoLb: 10, arancelLb: 1, fleteLb: 6, servicio: "sin_apuro" };
+  it("admite asesores históricos sin activo y excluye cuentas deshabilitadas", async () => {
+    await prepararEnvios({ asesorId }, cliente, [{}], [cargo], [], 0);
+    expect(models.users.findOne).toHaveBeenLastCalledWith(expect.objectContaining({ _id: asesorId, activo: { $ne: false } }));
+    expect(comisionActiva(inicial, { _id: asesorId, name: "Ronny Pilozo" })).toBe(true);
+    expect(comisionActiva(inicial, { _id: asesorId, name: "MATHIAS UGARTE" })).toBe(true);
+  });
   it("exige un asesor elegido y servicio explícito en enero", async () => {
     expect(await prepararEnvios({}, cliente, [{}], [cargo], [], 0)).toMatchObject({ ok: false });
     expect(await prepararEnvios({ asesorId }, cliente, [{}], [{ ...cargo, servicio: undefined }], [], 0)).toMatchObject({ ok: false });

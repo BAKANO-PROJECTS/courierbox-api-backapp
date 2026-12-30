@@ -4,10 +4,10 @@ import { models } from "../models";
 import { entrada } from "./facturacion_libre.controller";
 import { prepararLibre } from "../services/factura_libre.service";
 import {
-  claveReglas, comisionActiva, hoy, inicial, inicio, leerReglas, rolesAsesor, rolesGerencia, Solicitud, type Reglas,
+  claveReglas, comisionActiva, hoy, inicial, inicio, leerReglas, filtroAsesores, rolesGerencia, Solicitud, type Reglas,
 } from "../services/comisiones_envio";
 
-const activos = () => models.users.find({ activo: true, role: { $in: rolesAsesor } }).select("name").sort({ name: 1 }).lean();
+const activos = () => models.users.find(filtroAsesores).select("name").sort({ name: 1 }).lean();
 export const listarAsesores: RequestHandler = async (_req, res, next) => {
   try { res.json({ asesores: await activos() }); } catch (error) { next(error); }
 };
@@ -21,7 +21,7 @@ export const asesorCliente: RequestHandler = async (req, res, next) => {
     if (req.method === "GET") return void res.json({ asesorId: cliente.asesorId ?? null, asesorAsignadoEn: cliente.asesorAsignadoEn });
     const asesorId = req.body?.asesorId;
     if (typeof asesorId !== "string" || !mongoose.isValidObjectId(asesorId) ||
-        !await models.users.exists({ _id: asesorId, activo: true, role: { $in: rolesAsesor } })) {
+        !await models.users.exists({ _id: asesorId, ...filtroAsesores })) {
       return void res.status(400).json({ error: "Elige un asesor activo." });
     }
     if (String(cliente.asesorId) === asesorId) return void res.json({ asesorId, asesorAsignadoEn: cliente.asesorAsignadoEn });

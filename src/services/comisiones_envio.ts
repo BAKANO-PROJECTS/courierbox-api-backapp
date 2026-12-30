@@ -9,6 +9,8 @@ import type { ILineaLibre } from "../models/factura.model";
 export const inicio = "2027-01-01";
 export const hoy = (fecha = new Date()) => todayAsCalendarDate(fecha).toISOString().slice(0, 10);
 export const rolesAsesor = ["asesor", "admin", "gerencia", "superadmin", "asistente"] as const;
+// Igual que el inicio de sesión: las cuentas antiguas sin campo activo siguen habilitadas.
+export const filtroAsesores = { activo: { $ne: false }, role: { $in: rolesAsesor } };
 export const rolesGerencia = ["gerencia", "superadmin"];
 export const claveReglas = "facturacion.comisionesEnvio";
 
@@ -132,7 +134,7 @@ export async function prepararEnvios(
   if (paquetes.length !== cargos.length) return error("Indica el servicio y la tarifa de cada caja.");
   if (!cliente.asesorId) return error("Asigna un asesor al cliente antes de facturar.");
   if (typeof contexto.asesorId !== "string" || !mongoose.isValidObjectId(contexto.asesorId)) return error("Elige el asesor de esta venta.");
-  const asesor = await models.users.findOne({ _id: contexto.asesorId, activo: true, role: { $in: rolesAsesor } }).select("name").lean();
+  const asesor = await models.users.findOne({ _id: contexto.asesorId, ...filtroAsesores }).select("name").lean();
   if (!asesor) return error("Elige un asesor activo.");
   const { reglas } = await leerReglas(fecha);
   const activa = comisionActiva(reglas, asesor);
