@@ -20,7 +20,7 @@ export function distribuirFactura(f: Factura, pesos: Map<string, number>) {
   const estimado = ids.some(id => !cargos.has(id));
   const importes = ids.map(id => {
     const c = cargos.get(id);
-    return !estimado && c ? c.pesoLb * (c.fleteLb + c.arancelLb) : pesos.get(id) ?? 0;
+    return !estimado && c ? (c.cantidad ?? c.pesoLb) * c.fleteLb + c.pesoLb * c.arancelLb : pesos.get(id) ?? 0;
   });
   const total = importes.reduce((a, b) => a + b, 0);
   // Solo el flete gravado participa en el IVA de las cajas. Nunca incluimos
@@ -28,7 +28,7 @@ export function distribuirFactura(f: Factura, pesos: Map<string, number>) {
   const iva = f.ivaPaquetes ?? (f.lineas?.some(l => l.gravaIva) && f.iva ? null : f.iva || 0);
   const gravados = ids.map((id, i) => {
     const c = cargos.get(id);
-    return !estimado && c ? c.nombre === "Courier Categoría B" ? 0 : c.pesoLb * c.fleteLb : importes[i];
+    return !estimado && c ? c.nombre === "Courier Categoría B" ? 0 : (c.cantidad ?? c.pesoLb) * c.fleteLb : importes[i];
   });
   const gravado = gravados.reduce((a, b) => a + b, 0);
   let suma = 0, anterior = 0, base = 0, ivaAnterior = 0;

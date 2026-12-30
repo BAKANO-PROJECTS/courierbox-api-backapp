@@ -91,16 +91,20 @@ export function clienteContifico(c: ClienteFactura) {
 
 export const money = (n: number) => Number(n.toFixed(2));
 
+/** Como el SRI, redondear el bruto y su descuento antes de restar. */
+export function baseNeta(cantidad: number, precio: number, descuento: number) {
+  const bruto = money(cantidad * precio);
+  return descuento > 0 ? money(bruto - money(bruto * descuento / 100)) : bruto;
+}
+
 /** Las líneas y los totales tal como Contifico los quiere, a partir de las nuestras. */
 export function armarDetalles(lineas: Array<LineaFactura & { productoId: string }>) {
   let subtotalGravado = 0;
   let subtotalCero = 0;
   let iva = 0;
   const detalles = lineas.map((l) => {
-    const bruto = money(l.cantidad * l.precio);
     const descuento = Number(l.porcentajeDescuento) || 0;
-    // Como el SRI: la base es el bruto menos el descuento, ambos ya en centavos.
-    const base = descuento > 0 ? money(bruto - money((bruto * descuento) / 100)) : bruto;
+    const base = baseNeta(l.cantidad, l.precio, descuento);
     const porcentaje = Number(l.porcentajeIva) || 0;
     const gravado = porcentaje > 0;
     if (gravado) {

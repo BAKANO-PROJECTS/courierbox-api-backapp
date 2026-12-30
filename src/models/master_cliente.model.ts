@@ -16,6 +16,8 @@ export interface IPerfilFacturacion {
 }
 
 export interface IMasterCliente extends Document {
+  asesorId?: mongoose.Types.ObjectId;
+  asesorAsignadoEn?: Date;
   codigoCasillero: string;
   cedulaRuc: string;
   documentoUnico?: string;
@@ -33,6 +35,8 @@ export interface IMasterCliente extends Document {
 
 const masterClienteSchema = new Schema<IMasterCliente>(
   {
+    asesorId: { type: Schema.Types.ObjectId, ref: "User" },
+    asesorAsignadoEn: Date,
     codigoCasillero: { type: String, required: true, unique: true, uppercase: true, trim: true },
     documentoUnico: { type: String, unique: true, sparse: true, select: false },
     cedulaRuc: { type: String, default: "" },

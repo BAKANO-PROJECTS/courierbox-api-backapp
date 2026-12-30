@@ -46,6 +46,7 @@ export async function getFacturasPendientes(req: Request<{ casillero: string }>,
 
     const facturas = await models.facturas
       .find({ masterClienteId: cliente._id, estado: { $in: ["pendiente", "verificando"] } })
+      .select("-asesorId -asesorNombre")
       .populate("paquetes")
       .sort({ createdAt: -1 })
       .lean();

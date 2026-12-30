@@ -1,7 +1,7 @@
 import type { ItemTarifado } from "./facturacion.service";
 
 export type Tarifa = { nombre: string; fleteLb: number; arancelLb: number | null };
-export type Cargo = ItemTarifado & { paqueteId: string; nombre: string };
+export type Cargo = ItemTarifado & import("./comisiones_envio").DatosEnvio & { paqueteId: string; nombre: string };
 
 // null mantiene el arancel del aliado. Solo Canje inicia sin cobro.
 export const iniciales: Tarifa[] = [
@@ -20,6 +20,15 @@ export function tarifaValida(t: any): t is Tarifa {
     && importe(t.fleteLb) && (t.arancelLb === null || importe(t.arancelLb));
 }
 
+export function datosEnvio(l: Record<string, unknown>) {
+  if (typeof l.servicio !== "string") return {};
+  return {
+    servicio: l.servicio,
+    mercaderia: l.servicio === "prioritario" ? String(l.mercaderia ?? "") : "",
+    detalleMercaderia: typeof l.detalleMercaderia === "string" ? l.detalleMercaderia.trim().slice(0, 200) : undefined,
+  };
+}
+
 export function resolverCargos(raw: unknown, paquetes: { _id: unknown }[], items: ItemTarifado[]) {
   if (raw === undefined) return { ok: true as const, items, cargos: [] as Cargo[] };
   const error = { ok: false as const, error: "Revisa las tarifas y libras de cada caja seleccionada." };
@@ -31,6 +40,8 @@ export function resolverCargos(raw: unknown, paquetes: { _id: unknown }[], items
     porId.set(c.paqueteId, {
       paqueteId: c.paqueteId, nombre: c.nombre.trim(), pesoLb: c.pesoLb,
       fleteLb: c.fleteLb, arancelLb: c.arancelLb,
+      ...datosEnvio(c),
+      ...("cantidad" in c && c.cantidad !== undefined && { cantidad: Number(c.cantidad) }),
     });
   }
   const cargos: Cargo[] = [];

@@ -25,6 +25,7 @@ import {
   type ItemTarifado,
 } from "./facturacion.service";
 import type { ILineaLibre } from "../models/factura.model";
+import { prepararEnvios, Solicitud, type ContextoEnvio } from "./comisiones_envio";
 import { resolverCargos } from "./tarifas_invoice";
 import { productoDelivery, normalizarLineas, normalizarDescuento, resolverVencimiento } from "./factura_validaciones";
 export { normalizarLineas, normalizarDescuento, resolverVencimiento };
@@ -43,8 +44,11 @@ export function lineasParaContifico(
 ): LineaFactura[] {
   // Separar antes de agrupar: hay tarifas con el mismo precio y distinto IVA.
   const categoriaB = (i: { nombre?: string }) => i.nombre === "Courier Categoría B";
-  const { flete } = agruparLineas(items.filter(i => !categoriaB(i)));
-  const { flete: fleteB } = agruparLineas(items.filter(categoriaB));
+  const fletes = (cajas: typeof items) => cajas.some(i => "servicio" in i)
+    ? cajas.map(i => ({ libras: i.cantidad ?? i.pesoLb, precio: i.fleteLb }))
+    : agruparLineas(cajas).flete;
+  const flete = fletes(items.filter(i => !categoriaB(i)));
+  const fleteB = fletes(items.filter(categoriaB));
   const { arancel } = agruparLineas(items);
   function producto(l: ILineaLibre) {
     switch (l.tipo) {
@@ -82,7 +86,7 @@ export function totalesLibre(lineas: LineaFactura[]): TotalesLibre {
   return { subtotal, descuento, baseIva: t.subtotal_12, baseCero: t.subtotal_0, iva: t.iva, total: t.total };
 }
 
-export interface EntradaLibre {
+export interface EntradaLibre extends ContextoEnvio {
   clienteId: string;
   paqueteIds?: unknown;
   cargos?: unknown;
@@ -96,7 +100,7 @@ export interface EntradaLibre {
   notificar?: boolean;
 }
 
-async function prepararLibre(e: EntradaLibre) {
+export async function prepararLibre(e: EntradaLibre, solicitar = false) {
   if (!mongoose.isValidObjectId(e.clienteId)) return { ok: false as const, error: "Elige un cliente." };
   const norm = normalizarLineas(e.lineas);
   if (!norm.ok) return norm;
@@ -128,17 +132,27 @@ async function prepararLibre(e: EntradaLibre) {
 
   const ajuste = resolverCargos(e.cargos, paquetes, items);
   if (!ajuste.ok) return ajuste;
+  const fechaEmision = new Date();
+  const envio = await prepararEnvios(e, cliente, paquetes, ajuste.cargos, norm.lineas, desc.porcentaje, fechaEmision);
+  if (!envio.ok) return envio;
+  if (envio.riesgos.length && !solicitar && !envio.autorizacion) {
+    const solicitud = typeof e.solicitudId === "string" && mongoose.isValidObjectId(e.solicitudId)
+      ? await Solicitud.findOne({ _id: e.solicitudId, huella: envio.huella, solicitante: e.usuario?.id, estado: "aprobada" }).lean()
+      : null;
+    if (!solicitud) return { ok: false as const, error: "Se requiere autorización de gerencia. " + envio.riesgos.join(". "), requiereAutorizacion: true };
+    envio.autorizacion = { solicitudId: String(solicitud._id), autorizadoPor: solicitud.autorizadoPor!, motivo: solicitud.motivoDecision!, fecha: solicitud.fechaDecision!, riesgos: envio.riesgos };
+  }
   items = ajuste.items;
   const lineas = lineasParaContifico(items, norm.lineas, ivaPorcentaje, desc.porcentaje);
   const totales = totalesLibre(lineas);
   if (totales.total <= 0) return { ok: false as const, error: "El total debe ser mayor a $0." };
-  return { ok: true as const, cliente, paquetes, items, cargos: ajuste.cargos, libres: norm.lineas, descuentoPorcentaje: desc.porcentaje, fechaVencimiento: venc.fecha, lineas, totales, ivaPorcentaje };
+  return { ok: true as const, fechaEmision, envio, cliente, paquetes, items, cargos: ajuste.cargos, libres: norm.lineas, descuentoPorcentaje: desc.porcentaje, fechaVencimiento: venc.fecha, lineas, totales, ivaPorcentaje };
 }
 
 /** Lo que el counter ve antes de emitir: totales del servidor y qué le falta al cliente. */
 export async function previewLibre(e: EntradaLibre) {
   const p = await prepararLibre(e);
-  if (!p.ok) return { exito: false as const, error: p.error };
+  if (!p.ok) return { exito: false as const, error: p.error, requiereAutorizacion: "requiereAutorizacion" in p };
   const resuelto = datosSegunPerfil(p.cliente, e.perfilId);
   if (!resuelto) return { exito: false as const, error: "Ese perfil de facturación ya no existe" };
   return {
@@ -157,7 +171,7 @@ const fechaCorta = (d: Date) => d.toISOString().slice(0, 10).split("-").reverse(
 
 export async function facturarLibre(e: EntradaLibre) {
   const p = await prepararLibre(e);
-  if (!p.ok) return { exito: false as const, error: p.error };
+  if (!p.ok) return { exito: false as const, error: p.error, requiereAutorizacion: "requiereAutorizacion" in p };
   if (p.cargos.length && e.totalRevisado !== p.totales.total) {
     return { exito: false as const, error: "El total cambió. Revisa la factura otra vez." };
   }
@@ -167,13 +181,15 @@ export async function facturarLibre(e: EntradaLibre) {
 
   const pesoTotalLb = p.paquetes.reduce((s, i) => s + (Number(i.pesoLb) || 0), 0);
   const grupos = p.items.length ? agruparLineas(p.items) : { flete: [], arancel: [] };
-  const totalFlete = money(grupos.flete.reduce((s, l) => s + l.total, 0));
+  const totalFlete = p.envio.comisiones.length
+    ? money(p.items.reduce((s, i) => s + money((i.cantidad ?? i.pesoLb) * i.fleteLb), 0))
+    : money(grupos.flete.reduce((s, l) => s + l.total, 0));
   const totalArancel = money(grupos.arancel.reduce((s, l) => s + l.total, 0));
   const referencias = p.paquetes.map((x) => pedidoFactura(x).referencia);
   const resumenRefs = p.cargos.length ? "" : [...new Set(referencias.filter(Boolean))].join(", ");
   // Los detalles de Contifico no llevan texto: lo escrito por el counter va en la descripción.
   const descripcion = descripcionPedido(p.paquetes, [
-    ...p.cargos.map((c, i) => `${referencias[i] || `Paquete ${i + 1}`} · ${c.nombre} · ${c.pesoLb} lb × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
+    ...p.cargos.map((c, i) => `${referencias[i] || `Paquete ${i + 1}`} · ${c.nombre} · ${c.cantidad ? c.cantidad + " un." : c.pesoLb + " lb"} × $${c.fleteLb} + arancel $${c.arancelLb}/lb`),
     ...p.libres.map((l) => `${l.cantidad} × ${l.descripcion} ($${l.precioUnitario.toFixed(2)})${l.gravaIva ? "" : " sin IVA"}`),
     ...(p.paquetes.length ? [`${pesoTotalLb.toFixed(2)} lb · ${p.paquetes.length} paquete(s)${resumenRefs ? ": " + resumenRefs : ""}`] : []),
     ...(p.descuentoPorcentaje > 0 ? [`Descuento ${p.descuentoPorcentaje}%`] : []),
@@ -181,16 +197,32 @@ export async function facturarLibre(e: EntradaLibre) {
   ]);
 
   const identificacion = usaConsumidorFinal ? RUC_CONSUMIDOR_FINAL : datos.cedulaRuc;
+  const solicitudId = p.envio.autorizacion?.solicitudId;
+  if (solicitudId) {
+    const reserva = await Solicitud.updateOne({ _id: solicitudId, estado: "aprobada", huella: p.envio.huella }, { $set: { estado: "usada" } });
+    if (!reserva.modifiedCount) return { exito: false as const, error: "La autorización ya se utilizó." };
+  }
   const emision = await contificoService.emitirFactura({
+    fecha: p.fechaEmision,
     cliente: { identificacion, razonSocial: datos.nombreOficial, email: datos.email, telefono: datos.telefono, direccion: datos.direccion },
     lineas: p.lineas,
     descripcion,
   });
+  if (solicitudId && (!emision.exito || emision.estadoSri === "simulado")) {
+    await Solicitud.updateOne({ _id: solicitudId }, { $set: { estado: "aprobada" } });
+  }
   if (emision.exito && emision.estadoSri === "simulado") return { exito: false as const, error: "Contifico no está configurado para emitir." };
   if (!emision.exito) return { exito: false as const, error: `Contifico rechazó la factura: ${emision.error}` };
 
   const factura = await models.facturas.create({
     numeroFactura: emision.numero,
+    createdAt: p.fechaEmision,
+    ...(p.envio.comisiones.length && {
+      asesorId: p.envio.comisiones[0].asesorId,
+      asesorNombre: p.envio.comisiones[0].asesor,
+      comisionesEnvio: p.envio.comisiones,
+      autorizacionEnvio: p.envio.autorizacion,
+    }),
     notificacionOmitida: e.notificar === false,
     contificoId: emision.id,
     autorizacionSri: emision.autorizacion,
@@ -220,6 +252,7 @@ export async function facturarLibre(e: EntradaLibre) {
     estado: "pendiente",
   });
 
+  if (solicitudId) await Solicitud.updateOne({ _id: solicitudId }, { $set: { facturaId: String(factura._id) } });
   if (p.paquetes.length) {
     await models.paquetes.updateMany({ _id: { $in: p.paquetes.map((x) => x._id) } }, { $set: { estado: "facturado", facturaId: factura._id } });
   }

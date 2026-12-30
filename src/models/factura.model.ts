@@ -1,3 +1,4 @@
+import type { DatosEnvio, ComisionEnvio } from "../services/comisiones_envio";
 import mongoose, { Document, Schema } from "mongoose";
 
 export type EstadoFactura =
@@ -20,7 +21,7 @@ export type TipoLineaLibre = "servicio" | "item" | "seguro" | "delivery" | "cour
 export const TIPOS_LINEA_LIBRE: TipoLineaLibre[] = ["servicio", "item", "seguro", "delivery", "courier", "reembolso", "aduana", "gestion"];
 
 /** Línea escrita a mano en la factura (además de las cajas), como "Incluir servicio/ítem" en TP. */
-export interface ILineaLibre {
+export interface ILineaLibre extends DatosEnvio {
   tipo: TipoLineaLibre;
   descripcion: string;
   cantidad: number;
@@ -29,6 +30,11 @@ export interface ILineaLibre {
 }
 
 export interface IFactura extends Document {
+  asesorId?: mongoose.Types.ObjectId;
+  asesorNombre?: string;
+  comisionesEnvio?: ComisionEnvio[];
+  autorizacionEnvio?: object;
+  notasComision?: { numero: string; fecha: string; proporcion: number; registradoPor: string; lineas: ComisionEnvio[] }[];
   numeroFactura: string;
   cargos?: import("../services/tarifas_invoice").Cargo[];
   /** Id del documento en Contifico; vacío si la emisión falló. */
@@ -83,9 +89,15 @@ export interface IFactura extends Document {
   updatedAt: Date;
 }
 
+const datosEnvio = { servicio: String, mercaderia: String, detalleMercaderia: String, valorDeclarado: Number };
 const facturaSchema = new Schema<IFactura>(
   {
-    cargos: [{ _id: false, paqueteId: String, nombre: String, pesoLb: Number, fleteLb: Number, arancelLb: Number }],
+    asesorId: { type: Schema.Types.ObjectId, ref: "User" },
+    asesorNombre: String,
+    comisionesEnvio: { type: [Schema.Types.Mixed], select: false, default: undefined },
+    autorizacionEnvio: { type: Schema.Types.Mixed, select: false },
+    notasComision: { type: [Schema.Types.Mixed], select: false, default: undefined },
+    cargos: [{ _id: false, ...datosEnvio, cantidad: Number, paqueteId: String, nombre: String, pesoLb: Number, fleteLb: Number, arancelLb: Number }],
     numeroFactura: { type: String, default: "" },
     contificoId: { type: String, default: "" },
     autorizacionSri: { type: String, default: "" },
@@ -117,7 +129,7 @@ const facturaSchema = new Schema<IFactura>(
     lineas: {
       type: [
         {
-          _id: false,
+          _id: false, ...datosEnvio,
           tipo: { type: String, enum: TIPOS_LINEA_LIBRE, required: true },
           descripcion: { type: String, required: true, trim: true },
           cantidad: { type: Number, required: true, min: 0 },
@@ -152,6 +164,9 @@ const facturaSchema = new Schema<IFactura>(
   { timestamps: true, versionKey: false }
 );
 
+facturaSchema.index({ "notasComision.numero": 1 }, { unique: true, sparse: true });
+facturaSchema.index({ "notasComision.fecha": 1 }, { sparse: true });
+facturaSchema.index({ asesorId: 1, createdAt: 1 });
 facturaSchema.index({ masterClienteId: 1 });
 facturaSchema.index({ estado: 1 });
 facturaSchema.index({ numeroFactura: 1 });

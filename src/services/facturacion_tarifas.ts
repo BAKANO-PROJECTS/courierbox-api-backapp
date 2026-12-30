@@ -62,6 +62,7 @@ export interface TotalesFactura {
 }
 
 export interface ItemTarifado {
+  cantidad?: number;
   pesoLb: number;
   fleteLb: number;
   arancelLb: number;
@@ -75,15 +76,16 @@ const r2 = (n: number) => parseFloat(n.toFixed(2));
  * como siempre; si se mezcla un aliado con precio especial, se separan.
  */
 export function agruparLineas(items: ItemTarifado[]) {
-  const sumar = (precioDe: (i: ItemTarifado) => number) => {
+  const sumar = (precioDe: (i: ItemTarifado) => number, porFlete: boolean) => {
     const grupos = new Map<number, number>();
     for (const i of items) {
       const precio = precioDe(i);
-      grupos.set(precio, (grupos.get(precio) ?? 0) + (Number(i.pesoLb) || 0));
+      const cantidad = porFlete ? i.cantidad ?? i.pesoLb : i.pesoLb;
+      grupos.set(precio, (grupos.get(precio) ?? 0) + (Number(cantidad) || 0));
     }
     return [...grupos].map(([precio, libras]) => ({ precio, libras: r2(libras), total: r2(libras * precio) }));
   };
-  return { flete: sumar((i) => i.fleteLb), arancel: sumar((i) => i.arancelLb) };
+  return { flete: sumar((i) => i.fleteLb, true), arancel: sumar((i) => i.arancelLb, false) };
 }
 
 /** Single source of truth for the tariff maths, shared by preview and emission. */

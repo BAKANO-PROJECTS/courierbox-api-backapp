@@ -1,3 +1,5 @@
+import { asesorCliente, listarAsesores, reglasEnvio, solicitudes, resolverSolicitud } from "../controllers/comisiones_envio.controller";
+import { comisiones, cerrar, registrarNota } from "../controllers/reporte_comisiones_envio.controller";
 import { env } from "../config/env";
 import { seguimientoSri } from "../services/facturacion_seguimiento";
 import { obtenerEnlace, consultarTransferencia } from "../controllers/facturacion_pagos.controller";
@@ -43,6 +45,19 @@ const financeOnly = requireRole(["admin", "gerencia", "superadmin"]);
 // Invoicing happens at the counter, which is staffed by the bodega role — the
 // same role already trusted to release packages against a signature.
 const counterAccess = requireRole(["admin", "gerencia", "superadmin", "bodega"]);
+
+const gerencia = requireRole(["gerencia", "superadmin"]);
+facturacionRouter.get("/asesores", requireAuth, counterAccess, listarAsesores);
+facturacionRouter.get("/cliente/:id/asesor", requireAuth, counterAccess, asesorCliente);
+facturacionRouter.patch("/cliente/:id/asesor", requireAuth, counterAccess, asesorCliente);
+facturacionRouter.get("/comisiones", requireAuth, requireRole(["asesor", "gerencia", "superadmin"]), comisiones);
+facturacionRouter.get("/comisiones/reglas", requireAuth, gerencia, reglasEnvio);
+facturacionRouter.put("/comisiones/reglas", requireAuth, gerencia, reglasEnvio);
+facturacionRouter.get("/comisiones/solicitudes", requireAuth, counterAccess, solicitudes);
+facturacionRouter.post("/comisiones/solicitudes", requireAuth, counterAccess, solicitudes);
+facturacionRouter.patch("/comisiones/solicitudes/:id", requireAuth, gerencia, resolverSolicitud);
+facturacionRouter.post("/comisiones/cerrar", requireAuth, gerencia, cerrar);
+facturacionRouter.post("/comisiones/notas", requireAuth, gerencia, registrarNota);
 
 facturacionRouter.get("/tarifas-invoice", requireAuth, counterAccess, listarTarifas);
 facturacionRouter.put("/tarifas-invoice", requireAuth, financeOnly, guardarTarifa);

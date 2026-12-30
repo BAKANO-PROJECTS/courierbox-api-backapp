@@ -1,3 +1,4 @@
+import { datosEnvio } from "./tarifas_invoice";
 import { TIPOS_LINEA_LIBRE, type ILineaLibre } from "../models/factura.model";
 import { todayAsCalendarDate, toCalendarDate } from "../utils/calendar-date";
 
@@ -40,7 +41,10 @@ export function normalizarLineas(raw: unknown): Resultado<{ lineas: ILineaLibre[
     if (tipo === "reembolso" || tipo === "gestion") linea.gravaIva = false;
     if (tipo === "courier" || tipo === "aduana") linea.gravaIva = true;
     if (linea.cantidad <= 0 || linea.precioUnitario <= 0) return { ok: false, error: `Línea ${n}: cantidad y precio deben ser de al menos 0.01.` };
-    lineas.push(linea);
+    if (tipo === "courier") {
+      if (["celulares", "laptops"].includes(l.mercaderia) && !Number.isInteger(cantidad)) return { ok: false, error: "La cantidad debe ser entera." };
+      lineas.push({ ...linea, ...datosEnvio(l), ...(l.valorDeclarado != null && { valorDeclarado: Number(l.valorDeclarado) }) });
+    } else lineas.push(linea);
   }
   return { ok: true, lineas };
 }

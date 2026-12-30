@@ -1,5 +1,6 @@
 import { pedidoFactura, descripcionPedido } from "./pedido_factura";
 import mongoose from "mongoose";
+import { hoy, inicio } from "./comisiones_envio";
 import { models } from "../models/index";
 import { contificoService, type EmisionResult } from "./contifico.service";
 import { enviarWebhookFactura } from "./ghl-webhook.service";
@@ -82,6 +83,7 @@ export async function facturarPaquetes(
 > {
   const sel = await cargarSeleccion(paqueteIds);
   if ("error" in sel) return { exito: false, error: String(sel.error) };
+  if (hoy() >= inicio) return { exito: false, error: "Usa Nueva factura para elegir el asesor, servicio y tarifa de cada envío." };
   const { paquetes, cliente, totales, tarifas, items } = sel;
 
   if (paquetes.some((p) => p.facturaId)) {
